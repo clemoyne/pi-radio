@@ -1,0 +1,22 @@
+[Unit]
+Description=Green Button electricity-usage store and dashboard
+After=network-online.target
+RequiresMountsFor=/mnt/data
+StartLimitIntervalSec=0
+
+[Service]
+User=pi
+NoNewPrivileges=yes
+ExecStart=/usr/bin/python3 -I /mnt/data/hydro/app/hydrostore.py --port 8099 --db /mnt/data/hydro/hydro.db
+Restart=always
+RestartSec=10
+StandardOutput=append:/mnt/data/logs/hydrostore.log
+StandardError=append:/mnt/data/logs/hydrostore.log
+ReadWritePaths=/mnt/data/hydro
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+Nice=5
+
+[Install]
+WantedBy=multi-user.target

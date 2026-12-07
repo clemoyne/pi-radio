@@ -9,11 +9,13 @@
 :root {
   --page: #f9f9f7; --surface: #fcfcfb; --ink: #0b0b0b; --ink-2: #3d3c39; --muted: #6f6d68; --grid: #e1e0d9; --axis: #c9c8c1;
   --border: rgba(11,11,11,0.10); --series: #2a78d6; --series-2: #eb6834; --wash: rgba(42,120,214,0.10);
+  --series-3: #1baf7a; --series-4: #eda100; --series-5: #e87ba4; --series-6: #008300; --series-7: #6250d6; --series-8: #e34948;
 }
 @media (prefers-color-scheme: dark) {
   :root {
     --page: #0d0d0d; --surface: #1a1a19; --ink: #f0efec; --ink-2: #c8c6c1; --muted: #989690; --grid: #2c2c2a; --axis: #45443f;
     --border: rgba(255,255,255,0.10); --series: #3987e5; --series-2: #d95926; --wash: rgba(57,135,229,0.16);
+    --series-3: #199e70; --series-4: #c98500; --series-5: #d55181; --series-6: #008300; --series-7: #9085e9; --series-8: #e66767;
   }
 }
 * { box-sizing: border-box; }
@@ -72,6 +74,16 @@ dl.facts { display: grid; grid-template-columns: max-content 1fr; gap: 4px 16px;
 dl.facts dt { color: var(--muted); }
 dl.facts dd { margin: 0; }
 .view-track { font: inherit; color: var(--series); background: none; border: 0; padding: 0; cursor: pointer; text-decoration: underline; }
+.milgrid { display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(260px, 1fr); gap: 16px; align-items: start; }
+@media (max-width: 760px) { .milgrid { grid-template-columns: minmax(0, 1fr); } }
+.milgrid .map { height: min(70vh, 580px); margin-top: 0; position: relative; }
+.milside h3 { font-size: 13.5px; margin: 14px 0 6px; font-weight: 600; }
+.milside h3:first-child { margin-top: 0; }
+.milac { padding: 8px 0; border-bottom: 1px solid var(--grid); }
+.milac:last-child { border-bottom: 0; }
+.milac .with { margin: 6px 0 0 14px; padding-left: 10px; border-left: 2px solid var(--grid); }
+.swatch { display: inline-block; width: 14px; height: 4px; border-radius: 2px; margin-right: 6px; vertical-align: 3px; }
+.maptip { position: absolute; z-index: 2; padding: 4px 8px; font-size: 12px; background: var(--ink); color: var(--page); border-radius: 4px; pointer-events: none; white-space: nowrap; }
 @media (prefers-color-scheme: dark) { .osm-tiles { filter: invert(1) hue-rotate(180deg) brightness(0.85) contrast(0.9); } }
 </style>
 </head>
@@ -79,7 +91,7 @@ dl.facts dd { margin: 0; }
 <main>
   <header>
     <h1>Flights</h1>
-    <span class="note"><a href="/">Scanner</a> · <a href="/bluetooth/">Bluetooth</a> · <a href="/wifi/">Wi-Fi</a> · <a href="/weather/">Weather</a> · <a href="/status/">Status</a> · <a href="http://piaware.local/aircraft/display/">Display</a> · <a href="http://piaware.local/aircraft/">garage_pi</a> · <span id="updated">Loading…</span></span>
+    <span class="note">sdrpi: <a href="/home/">Home</a> · <a href="/">Scanner</a> · <a href="/acars/">ACARS</a> · <span aria-current="page">Flights</span> · <a href="/ais/">Ships</a> · <a href="/weather/">Weather</a> · <a href="/cars/">Car counter</a> · <a href="/bluetooth/">Bluetooth</a> · <a href="/wifi/">Wi-Fi</a> · <a href="/status/">Status</a> · <a href="http://sdrpi.local/fitness/">Fitness</a> · <a href="/scale/">Scale</a> · <a href="/hydro/">Hydro</a> | garage_pi: <a href="http://piaware.local/aircraft/">Aircraft log</a> · <a href="http://piaware.local/aircraft/display/">Display</a> · <a href="http://piaware.local/skyaware/">SkyAware</a> · <a href="http://piaware.local/bluetooth/">Bluetooth</a> · <a href="http://piaware.local/status/">Status</a> | tvpi: <a href="http://tvpi.local:9981/">TVHeadend</a> · <a href="http://tvpi.local:8765/">Car Finder</a> · <span id="updated">Loading…</span></span>
   </header>
 
   <nav class="tabs" id="tabs" aria-label="Sections">
@@ -93,6 +105,7 @@ dl.facts dd { margin: 0; }
     <a href="#tab=overhead" data-tab="overhead">Over the house</a>
     <a href="#tab=notable" data-tab="notable">Go-arounds and emergencies</a>
     <a href="#tab=diversions" data-tab="diversions">Diversions</a>
+    <a href="#tab=military" data-tab="military">Military</a>
     <a href="#tab=interesting" data-tab="interesting">Interesting</a>
   </nav>
 
@@ -324,6 +337,72 @@ async function drawPlaneMap(box, flights, home, rows) {
   };
   rows.forEach((tr, id) => { const button = tr.querySelector(".view-track"); if (button) button.addEventListener("click", () => pick(id)); });
 }
+// One day's military tracks: a colour per aircraft, each labelled with its callsign and the times it was first and last
+// heard, an arrow for the way it was flying, and a tooltip with the time and height anywhere along it
+async function drawMilitaryMap(box, d, colorOf) {
+  try { await loadOl(); } catch (err) { box.replaceChildren(el("p", {class: "empty"}, err.message)); return; }
+  if (!box.isConnected) return;
+  const surface = token("--surface"), ink = token("--ink");
+  const label = (text, offsetY) => new ol.style.Style({text: new ol.style.Text({text, font: "600 12px system-ui, sans-serif", textAlign: "left", offsetX: 9, offsetY,
+    fill: new ol.style.Fill({color: ink}), stroke: new ol.style.Stroke({color: surface, width: 3})})});
+  const lines = new ol.source.Vector({features: [houseFeature(d.home, ink, surface)]}), labels = new ol.source.Vector();
+  for (const f of d.flights) {
+    const points = d.tracks[f.id];
+    if (!points || !points.length) continue;
+    const color = token(colorOf(f.hex)), name = f.callsign || f.key, parts = segments(points);
+    const at = p => ol.proj.fromLonLat([p[2], p[1]]), first = at(points[0]), last = at(points[points.length - 1]);
+    const track = new ol.Feature(parts.length ? new ol.geom.MultiLineString(parts) : new ol.geom.Point(first));
+    track.setProperties({name, points, projected: points.map(at)});
+    track.setStyle(parts.length
+      ? [new ol.style.Style({stroke: new ol.style.Stroke({color: surface, width: 6})}), new ol.style.Style({stroke: new ol.style.Stroke({color, width: 3})})]
+      : new ol.style.Style({image: new ol.style.Circle({radius: 6, fill: new ol.style.Fill({color}), stroke: new ol.style.Stroke({color: surface, width: 2})})}));
+    lines.addFeature(track);
+    const start = new ol.Feature(new ol.geom.Point(first));
+    start.setStyle(label(`${name} ${hm(points[0][0])}`, -11));
+    labels.addFeature(start);
+    if (points.length > 1) {
+      const before = [...points].reverse().map(at).find(c => c[0] !== last[0] || c[1] !== last[1]) || first;
+      const arrow = new ol.Feature(new ol.geom.Point(last));
+      arrow.setStyle(new ol.style.Style({image: new ol.style.RegularShape({points: 3, radius: 8, rotation: Math.atan2(last[0] - before[0], last[1] - before[1]),
+        fill: new ol.style.Fill({color}), stroke: new ol.style.Stroke({color: surface, width: 1.5})})}));
+      lines.addFeature(arrow);
+      const ended = hm(points[points.length - 1][0]);
+      if (ended !== hm(points[0][0])) {  // labels sit in the decluttered layer, so ones that would overlap are left out
+        const end = new ol.Feature(new ol.geom.Point(last));
+        end.setStyle(label(ended, 12));
+        labels.addFeature(end);
+      }
+    }
+  }
+  const map = new ol.Map({target: box, layers: [new ol.layer.Tile({source: new ol.source.OSM(), className: "osm-tiles"}),
+    new ol.layer.Vector({source: lines}), new ol.layer.Vector({source: labels, declutter: true})],
+    view: new ol.View({center: ol.proj.fromLonLat([d.home[1], d.home[0]]), zoom: 8})});
+  map.getView().fit(lines.getExtent(), {padding: [40, 40, 40, 40], maxZoom: 11});
+  const tip = el("div", {class: "maptip hide"});
+  box.append(tip);
+  map.on("pointermove", e => {
+    const hit = map.forEachFeatureAtPixel(e.pixel, ft => ft.get("points") ? ft : null, {hitTolerance: 6});
+    if (!hit) { tip.classList.add("hide"); return; }
+    const projected = hit.get("projected"), c = e.coordinate;
+    let best = 0;
+    projected.forEach((p, i) => { if (Math.hypot(p[0] - c[0], p[1] - c[1]) < Math.hypot(projected[best][0] - c[0], projected[best][1] - c[1])) best = i; });
+    const p = hit.get("points")[best];
+    tip.textContent = `${hit.get("name")} · ${hm(p[0])} · ${p[3] === null ? "height unknown" : n(p[3]) + " ft"}`;
+    tip.classList.remove("hide");
+    tip.style.left = Math.min(box.clientWidth - tip.offsetWidth - 4, e.pixel[0] + 12) + "px";
+    tip.style.top = Math.max(4, e.pixel[1] - 30) + "px";
+  });
+  box.addEventListener("mouseleave", () => tip.classList.add("hide"));
+}
+const TRACK_COLORS = ["--series", "--series-2", "--series-3", "--series-4", "--series-5", "--series-6", "--series-7", "--series-8"];
+function dayName(day, long) {
+  const [y, m, d] = day.split("-").map(Number);
+  return new Date(y, m - 1, d).toLocaleDateString([], long ? {weekday: "long", year: "numeric", month: "long", day: "numeric"} : {weekday: "short", month: "short", day: "numeric"});
+}
+function altText(f) {
+  if (f.alt_min === null) return "height unknown";
+  return f.alt_max - f.alt_min < 100 ? `${n(f.alt_min)} ft` : `${n(f.alt_min)}–${n(f.alt_max)} ft`;
+}
 function pairs(rows) { return rows.map(([day, count]) => ({day, count})); }
 
 const VIEWS = {
@@ -338,7 +417,8 @@ const VIEWS = {
       el("section", {class: "tiles"}, tile(s.flights, "Flights logged"), tile(s.aircraft, "Different aircraft"), tile(s.takeoffs, "Takeoffs seen"),
         tile(s.landings, "Landings seen"), tile(s.overhead, `Over the house (within ${s.radius} km)`), tile(s.interesting, "Interesting flights"),
         linkTile(s.go_arounds, "Go-arounds", "tab=notable", fresh("go_around")), linkTile(s.emergencies, "Emergency squawks", "tab=notable", fresh("emergency")),
-        linkTile(s.diversions, "Diversions", "tab=diversions"), linkTile(s.vip, "VIP flights", "tab=interesting"),
+        linkTile(s.diversions, "Diversions", "tab=diversions"), linkTile(s.military, "US and Canadian military flights", "tab=military"),
+        linkTile(s.vip, "VIP flights", "tab=interesting"),
         linkTile(s.cargo, "Cargo flights", "tab=cargo"), linkTile(s.types, "Aircraft types", "tab=types")),
       card(`Top ${TOP_PLANES}: the planes seen most`, `${periodText()}, by flights heard. Click a tail number for its flights and paths. `,
         link("Full leaderboard", "tab=planes&sort=visits"),
@@ -529,6 +609,70 @@ const VIEWS = {
       "a flight that turned back to the airport it left; one that landed where, on at least 3 other days, its flight number only flew over; " +
       "and one that came down towards the airport its flight number usually lands at, then climbed away or landed elsewhere. " +
       "Weather, a medical emergency or a problem with the aircraft are the usual reasons, but the reason isn't broadcast.", body)];
+  },
+  async military() {
+    const d = await api("military", route.day ? {day: route.day} : {});
+    const byHex = new Map(), byId = new Map(d.flights.map(f => [f.id, f])), colors = new Map();
+    d.flights.forEach(f => { if (!byHex.has(f.hex)) byHex.set(f.hex, []); byHex.get(f.hex).push(f); });
+    // Colours follow the aircraft, in the order first heard; past eight, grey
+    d.flights.forEach(f => { if (d.tracks[f.id] && !colors.has(f.hex)) colors.set(f.hex, TRACK_COLORS[colors.size] || "--muted"); });
+    // Aircraft grouped under the tanker they were probably refuelling from
+    const groups = new Map();
+    d.flights.filter(f => f.refuelled_by).forEach(f => {
+      const tanker = byId.get(f.refuelled_by.id).hex;
+      if (!groups.has(tanker)) groups.set(tanker, new Set());
+      groups.get(tanker).add(f.hex);
+    });
+    const grouped = new Set([...groups.keys(), ...[...groups.values()].flatMap(s => [...s])]);
+    const aircraft = (hex, ...extra) => {
+      const list = byHex.get(hex), a = list[0];
+      const calls = [...new Set(list.map(f => f.callsign).filter(Boolean))].join(", ");
+      return el("div", {class: "milac"},
+        el("div", null, colors.has(hex) ? el("span", {class: "swatch", style: `background:var(${colors.get(hex)})`}) : null,
+          el("b", null, a.name || "Type unknown"), " ", planeLink(a.key), calls && calls !== a.key ? ` · ${calls}` : ""),
+        el("div", {class: "sub"}, `${a.operator || a.registrant || (a.country === "US" ? "US military" : "Canadian military")} · ${a.hex}`),
+        ...list.map(f => el("div", null, flightLink(f.id, `${hm(f.first_seen)}–${hm(f.last_seen)}`), ` · ${altText(f)}`)),
+        list.some(f => d.tracks[f.id]) ? null : el("div", {class: "sub"}, el("i", null, "Sent no positions, so there's no track.")),
+        el("div", {class: "sub"}, a.seen_before ? `Seen ${n(a.seen_before)} time${a.seen_before === 1 ? "" : "s"} before` : "First time seen here"),
+        ...extra);
+    };
+    const partnerNote = (hex, tanker) => {
+      const kms = byHex.get(hex).filter(f => f.refuelled_by && byId.get(f.refuelled_by.id).hex === tanker).map(f => f.refuelled_by.km).filter(k => k !== null);
+      return el("div", {class: "sub"}, kms.length ? `Came within ${Math.min(...kms)} km of the tanker at the same time.`
+        : "Heard at the same times and heights as the tanker. Without positions from both, refuelling is inferred, not seen.");
+    };
+    const side = [];
+    if (groups.size) {
+      side.push(el("h3", null, "Air-to-air refuelling"));
+      for (const [tanker, partners] of groups) side.push(aircraft(tanker, el("div", {class: "with"}, el("div", {class: "sub"}, "With:"),
+        ...[...partners].map(hex => aircraft(hex, partnerNote(hex, tanker))))));
+    }
+    for (const [country, title] of [["US", "US military"], ["Canada", "Canadian military"]]) {
+      const rest = [...byHex.keys()].filter(hex => !grouped.has(hex) && byHex.get(hex)[0].country === country);
+      if (rest.length) side.push(el("h3", null, title), ...rest.map(hex => aircraft(hex)));
+    }
+    const picker = el("select", {"aria-label": "Day"}, ...d.days.map(x => el("option", {value: x.day}, `${dayName(x.day)} · ${x.aircraft} aircraft`)));
+    if (!d.days.some(x => x.day === d.day)) picker.prepend(el("option", {value: d.day}, `${dayName(d.day)} · none`));
+    picker.value = d.day;
+    picker.addEventListener("change", () => { location.hash = "tab=military&day=" + picker.value; });
+    const tracked = d.flights.filter(f => d.tracks[f.id]).length;
+    const mapBox = el("div", {class: "map"});
+    if (tracked) afterRender = () => drawMilitaryMap(mapBox, d, hex => colors.get(hex));
+    else mapBox.append(el("p", {class: "empty", style: "padding:16px"}, d.flights.length ? "None of these aircraft sent positions, so there are no tracks to draw." : "Nothing to draw."));
+    const legend = el("div", {class: "legend", style: "flex-wrap:wrap;margin-top:8px"},
+      ...[...colors].map(([hex, color]) => el("span", null, el("i", {style: `background:var(${color})`}), [...new Set(byHex.get(hex).map(f => f.callsign || f.key))].join(", "))),
+      tracked ? el("span", null, el("i", {style: "background:var(--ink)"}), "The house") : null);
+    return [
+      el("div", {class: "bar"}, picker),
+      card(`US and Canadian military · ${dayName(d.day, true)}`,
+        (d.flights.length ? `${n(d.aircraft)} aircraft, ${n(d.flights.length)} flights, ${n(tracked)} with a track. ` : "No US or Canadian military aircraft were heard this day. ") +
+        (d.saved ? `This report was saved ${when(d.made)}.` : "Not saved yet: each day's report is saved to the SSD at 3 am the next morning, once every flight that day has come in."),
+        d.flights.length ? el("div", {class: "milgrid"}, el("div", null, mapBox, legend), el("div", {class: "milside"}, ...side)) : null),
+      el("p", {class: "note"}, "Military means garage_pi's military list (from plane-alert-db), plus the US Coast Guard, within the US (a…) and Canadian (c0…–c3…) " +
+        "aircraft address blocks. Many military aircraft send their height but not their position, so they're listed without a track. " +
+        "Refuelling pairs a tanker with another military aircraft heard alongside it for at least 5 minutes, within 2,000 ft of its height and above 10,000 ft; " +
+        "when both sent positions they must also have come within 30 km of each other at the same time. Hover over a track for the time and height there."),
+    ];
   },
   async flight() {
     const d = await api("flight", {id: route.flight});

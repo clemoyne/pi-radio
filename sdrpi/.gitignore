@@ -17,3 +17,9 @@ scanner/channels.json
 local.json
 places.json
 CLAUDE.local.md
+
+# Signal hunt's API key lives only on the Pi (/mnt/data/scanner/hunt/anthropic.key)
+anthropic.key
+*.key
+# Map with the house marked (receiver star); kept local
+military-2026-11-12.jpg

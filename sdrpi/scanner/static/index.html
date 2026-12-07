@@ -20,6 +20,7 @@ h1{font:600 17px var(--sans);margin:0;letter-spacing:.2px}
 h1 small{font:400 13px var(--sans);color:var(--dim);margin-left:8px}
 .switch{color:var(--amber);font-size:13.5px;text-decoration:none}
 .switch:hover{text-decoration:underline}
+.pis{flex:1;min-width:0;font-size:13.5px;color:var(--dim)}
 #status{margin-left:auto;font:13px var(--mono);color:var(--dim);display:flex;align-items:center;gap:8px}
 .lamp{width:9px;height:9px;border-radius:50%;background:var(--dim);flex:none}
 .lamp.ok{background:var(--green)}.lamp.tune{background:var(--amber)}.lamp.bad{background:var(--red)}
@@ -75,11 +76,55 @@ select{background:var(--raised);color:var(--text);border:1px solid var(--line);b
 #contbar{border:1px solid var(--red);border-radius:6px;padding:10px;font-size:13.5px}
 #contbar b{color:var(--red)}
 #contbar button{margin-top:8px;width:100%;background:var(--red);color:#1b1408;border:0;border-radius:6px;font:600 14px var(--sans);padding:9px;cursor:pointer}
-#contbar a,#acarsbox a,.why a.full{color:var(--amber)}
-#acarsbox{border:1px solid var(--line);border-radius:6px;padding:10px;font-size:13.5px}
-#acarsbox .row{display:flex;gap:8px;margin-top:8px}
-#acarsbox select{flex:1}
-#acarsgo{background:none;border:1px solid var(--amber);color:var(--amber);border-radius:6px;font:600 14px var(--sans);padding:8px 12px;cursor:pointer}
+#contbar a,.why a.full{color:var(--amber)}
+#modebox{border:1px solid var(--line);border-radius:6px;padding:10px;font-size:13.5px}
+#modebox a{color:var(--amber)}
+.seg{display:grid;grid-template-columns:repeat(4,1fr);margin-top:8px;border:1px solid var(--line);border-radius:6px;overflow:hidden}
+.seg button{background:none;border:0;border-right:1px solid var(--line);color:var(--dim);font:13px var(--sans);padding:8px 2px;cursor:pointer}
+.seg button:last-child{border-right:0}
+.seg button:hover{color:var(--text)}
+.seg button.on{background:var(--amber);color:#1b1408;font-weight:600}
+#modenote{color:var(--dim);margin-top:8px;font-size:12.5px}
+#hunt{flex:1;overflow-y:auto;padding:16px 18px 30px;min-height:0}
+#hunt h3{font:600 14px var(--sans);margin:22px 0 8px;color:var(--text)}
+#hunt h3 span{font:400 12.5px var(--sans);color:var(--dim);margin-left:6px}
+.hhead{display:flex;gap:14px;align-items:flex-start;justify-content:space-between}
+.htitle{font-size:18px;font-weight:600}
+.hdim{color:var(--dim);font-size:13px}
+#hstate{margin-top:3px}
+#hstate b{color:var(--green);font-weight:600}
+.pulse{display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--green);margin-right:7px;vertical-align:1px;animation:pulse 1.2s ease-in-out infinite}
+.pulse.wait{background:var(--amber)}
+@keyframes pulse{50%{opacity:.25}}
+#hstate.live{color:var(--text);font-size:14px}
+#hrun{background:none;border:1px solid var(--amber);color:var(--amber);border-radius:6px;font:600 13.5px var(--sans);padding:8px 12px;cursor:pointer;white-space:nowrap}
+#hrun:disabled{opacity:.4;cursor:default}
+.hcard{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:10px 12px;margin-top:12px;font-size:13.5px}
+.hcard .meter{margin:6px 0}
+#hkey{border-color:var(--amber)}
+#hkey code{font:12.5px var(--mono);color:var(--amber)}
+#hbudgetin{width:54px;background:var(--raised);border:1px solid var(--line);border-radius:4px;color:var(--text);font:13px var(--mono);padding:2px 4px}
+.find{display:grid;grid-template-columns:150px minmax(0,1fr);gap:12px;padding:10px 0;border-bottom:1px solid #2a251f}
+.find.noimg{grid-template-columns:minmax(0,1fr)}
+.find img{width:150px;height:84px;object-fit:cover;object-position:left top;border:1px solid var(--line);border-radius:4px;background:#0e0c0a;display:block}
+.find .fhead{display:flex;gap:10px;align-items:baseline;flex-wrap:wrap}
+.find .fname{font-weight:600}
+.find .fmeta{color:var(--dim);font-size:12.5px}
+.find .fsum{font-size:13.5px;margin-top:4px;white-space:pre-wrap}
+.conf{font:11.5px var(--mono);border:1px solid var(--line);border-radius:3px;padding:0 4px;color:var(--dim)}
+.conf.high{color:var(--green);border-color:#3d5c43}.conf.low{color:var(--red);border-color:#5c3a33}
+.st{padding:5px 0;font-size:13px;border-bottom:1px solid #221e19}
+.st.tool{font:12.5px var(--mono);color:var(--amber)}
+.st.thinking{color:var(--dim);font-style:italic;white-space:pre-wrap}
+.st.say{white-space:pre-wrap}
+.st.result,.st.error{font:12px var(--mono);color:var(--dim);white-space:pre-wrap;max-height:9.5em;overflow:hidden;cursor:pointer}
+.st.result.open,.st.error.open{max-height:none}
+.st.error{color:var(--red)}
+.st.end{color:var(--dim)}
+.st img{display:block;max-width:min(480px,100%);margin-top:6px;border:1px solid var(--line);border-radius:4px}
+.sess{display:flex;gap:10px;font-size:13px;padding:5px 0;border-bottom:1px solid #221e19}
+.sess .when{color:var(--dim);white-space:nowrap;font:12.5px var(--mono)}
+@media (max-width:820px){.find{grid-template-columns:96px minmax(0,1fr)}.find img{width:96px;height:64px}.hhead{flex-direction:column}}
 #notice{background:#c62828;color:#fff;border-radius:6px;padding:10px;font-size:14px;font-weight:600}
 #notice button{display:block;margin-top:8px;background:#fff;color:#7f0000;border:0;border-radius:5px;font:600 13px var(--sans);padding:6px 12px;cursor:pointer}
 #recnote{font-size:13px;color:var(--dim);margin-top:-6px}
@@ -99,13 +144,7 @@ select{background:var(--raised);color:var(--text);border:1px solid var(--line);b
 <body>
 <header>
   <h1>Scanner<small>receive only</small></h1>
-  <a class="switch" href="/bluetooth/">Bluetooth</a>
-  <a class="switch" href="/wifi/">Wi-Fi</a>
-  <a class="switch" href="/flights/">Flights</a>
-  <a class="switch" href="/weather/">Weather</a>
-  <a class="switch" href="/acars/">ACARS</a>
-  <a class="switch" href="/status/">Status</a>
-  <a class="switch" href="http://piaware.local/aircraft/">garage_pi</a>
+  <span class="pis">sdrpi: <a href="/home/" class="switch">Home</a> · <span aria-current="page">Scanner</span> · <a href="/acars/" class="switch">ACARS</a> · <a href="/flights/" class="switch">Flights</a> · <a href="/ais/" class="switch">Ships</a> · <a href="/weather/" class="switch">Weather</a> · <a href="/cars/" class="switch">Car counter</a> · <a href="/bluetooth/" class="switch">Bluetooth</a> · <a href="/wifi/" class="switch">Wi-Fi</a> · <a href="/status/" class="switch">Status</a> · <a href="http://sdrpi.local/fitness/" class="switch">Fitness</a> · <a href="/scale/" class="switch">Scale</a> · <a href="/hydro/" class="switch">Hydro</a> | garage_pi: <a href="http://piaware.local/aircraft/" class="switch">Aircraft log</a> · <a href="http://piaware.local/aircraft/display/" class="switch">Display</a> · <a href="http://piaware.local/skyaware/" class="switch">SkyAware</a> · <a href="http://piaware.local/bluetooth/" class="switch">Bluetooth</a> · <a href="http://piaware.local/status/" class="switch">Status</a> | tvpi: <a href="http://tvpi.local:9981/" class="switch">TVHeadend</a> · <a href="http://tvpi.local:8765/" class="switch">Car Finder</a></span>
   <div id="status"><div class="lamp" id="lamp"></div><span id="stext">Connecting</span></div>
 </header>
 <main>
@@ -115,15 +154,36 @@ select{background:var(--raised);color:var(--text);border:1px solid var(--line);b
       <input id="q" placeholder="Search name or frequency" aria-label="Search channels">
       <label class="check"><input type="checkbox" id="liveonly"> On air (last 30 s)</label>
       <label class="check"><input type="checkbox" id="autorec"> Auto-record clips</label>
+      <label class="check" id="aislabel" title="Every 15 minutes, while nobody is listening, the radio listens for ships (AIS) for a few minutes. Anything else that needs the radio takes it back straight away."><input type="checkbox" id="aisperiodic"> Track ships</label>
     </div>
     <div id="list"></div>
+    <div id="hunt" class="hide">
+      <div class="hhead">
+        <div><div class="htitle">Signal hunt</div><div id="hstate" class="hdim">Loading…</div></div>
+        <button id="hrun">Run a session now</button>
+      </div>
+      <div id="hkey" class="hcard hide"></div>
+      <div class="hcard">
+        <div class="line"><span id="hbtext">–</span><span id="hbnext"></span></div>
+        <div class="meter"><i id="hbbar"></i></div>
+        <div class="hdim"><span id="hbnote"></span> Monthly budget $<input id="hbudgetin" type="number" min="0" max="100" step="1" aria-label="Monthly API budget in dollars">. Spending builds up evenly over the month; a session usually costs 30–75¢.</div>
+      </div>
+      <h3>Findings<span id="hfcount"></span></h3>
+      <div id="hfindings"></div>
+      <h3>Latest session<span id="hscost"></span></h3>
+      <div id="hsteps"></div>
+      <h3>Earlier sessions</h3>
+      <div id="hsessions"></div>
+    </div>
   </section>
   <aside>
     <div id="notice" class="hide" role="alert"><span id="noticetext"></span><button id="dismiss">Dismiss</button></div>
     <div id="contbar" class="hide"><b id="conttitle">● Continuous recording</b><div id="contname"></div><div id="contsize"></div><div id="contlimit" style="color:var(--dim);margin-top:4px">Stops automatically at 1 GB. Keeps going if you close this page. Other channels and auto-recording are paused until you stop it.</div><button id="contstop">Stop recording</button></div>
-    <div id="acarsbox"><b>ACARS mode</b> <a href="/acars/">messages</a>
-      <div style="color:var(--dim);margin-top:4px">Decodes the text messages airliners exchange with their airlines on six ACARS channels (130.025–131.550 MHz). The radio does nothing else while it runs.</div>
-      <div class="row"><select id="acarsend" aria-label="Run ACARS mode until"></select><button id="acarsgo">Start</button></div>
+    <div id="modebox"><b>Radio</b>
+      <div class="seg" id="modes" role="radiogroup" aria-label="Radio mode">
+        <button data-mode="scanner" role="radio">Scanner</button><button data-mode="acars" role="radio">ACARS</button><button data-mode="hunt" role="radio">Signal hunt</button><button data-mode="off" role="radio">Off</button>
+      </div>
+      <div id="modenote"></div>
     </div>
     <div>
       <div id="tname">Pick a channel</div>
@@ -164,7 +224,7 @@ const TABS = [
   ["clips","Recordings",()=>false],
 ];
 const ON_AIR_HOLD_MS=30000;
-let channels=[],survey={freqs:{}},tab="best",active={},lastHeard={},clock=Date.now(),listSig="",continuous=null,recording=false,recTimer=null,clips=[],clipCount=-1,tuned=null,ws=null,ctx=null,gainNode=null,nextT=0;
+let radioMode=null,hunt=null,huntTimer=null,huntQueued=0,channels=[],survey={freqs:{}},tab="best",active={},lastHeard={},clock=Date.now(),listSig="",continuous=null,recording=false,recTimer=null,clips=[],clipCount=-1,tuned=null,ws=null,ctx=null,gainNode=null,nextT=0;
 const recent = f => clock-(lastHeard[f]||-Infinity)<ON_AIR_HOLD_MS;
 const stat = c => survey.freqs[String(c.mhz)];
 const heard = c => { const s=stat(c); return !!s&&s.peak>=18&&s.pct>=0.5&&s.pct<90; };
@@ -184,7 +244,7 @@ function tierLabel(c){ return heard(c)&&c.listen?"Heard here":c.tier; }
 function drawClips(){
   $("list").innerHTML=clips.length?clips.map(c=>`<div class="clip">
     <div class="freq">${mhz(c.mhz)}</div>
-    <div class="what"><div class="name">${esc(c.title)}</div><div class="why">${c.kind==="goaround"?"Go-around recording · ":c.collection?esc(c.collection)+" collection · ":c.manual?"Your recording · ":""}${c.stopped==="capped"?"Stopped at the 1 GB limit · ":""}${c.stopped==="recording"?"Recording now · ":""}${esc(c.when)} · ${esc(c.label)} · ${c.seconds}s${c.full?` of ${c.full_seconds}s, static cut · <a class="full" href="/clips/${encodeURIComponent(c.full)}" target="_blank">full recording</a>`:c.no_traffic?" · no transmissions found":""} · peak ${c.peak.toFixed(0)} dB</div></div>
+    <div class="what"><div class="name">${esc(c.title)}</div><div class="why">${c.kind==="goaround"?"Go-around recording · ":c.kind==="emergency"?"Emergency recording · ":c.collection?esc(c.collection)+" collection · ":c.manual?"Your recording · ":""}${c.stopped==="capped"?"Stopped at the 1 GB limit · ":""}${c.stopped==="recording"?"Recording now · ":""}${esc(c.when)} · ${esc(c.label)} · ${c.seconds}s${c.full?` of ${c.full_seconds}s, static cut · <a class="full" href="/clips/${encodeURIComponent(c.full)}" target="_blank">full recording</a>`:c.no_traffic?" · no transmissions found":""} · peak ${c.peak.toFixed(0)} dB</div></div>
     <audio controls preload="metadata" src="/clips/${encodeURIComponent(c.name)}"></audio>
     <button data-del="${esc(c.names[0])}">Delete</button>
   </div>`).join(""):`<div id="empty">No clips yet. They appear here when the scanner catches audio on a channel.</div>`;
@@ -227,25 +287,33 @@ function size(b){ return b>=1e9?(b/1e9).toFixed(2)+" GB":(b/1e6).toFixed(1)+" MB
 function renderContinuous(job,notice){
   continuous=job;
   $("notice").classList.toggle("hide",!notice); $("noticetext").textContent=notice||"";
-  $("contbar").classList.toggle("hide",!job);
-  $("acarsbox").classList.toggle("hide",!!job);
-  $("contstop").textContent=job&&job.kind==="acars"?"Stop ACARS mode":job&&job.kind==="collect"?"Stop collecting tonight":"Stop recording";
+  $("contbar").classList.toggle("hide",!job||job.kind==="hunt");
+  $("contstop").classList.toggle("hide",!!job&&job.kind==="acars"&&radioMode==="acars");
+  $("contstop").textContent=job&&job.kind==="acars"?"Stop ACARS mode":job&&job.kind==="ais"?(job.periodic?"Skip this window":"Stop the AIS scan"):job&&job.kind==="collect"?"Stop collecting tonight":"Stop recording";
   if(job&&job.kind==="collect"){
     const goal=job.goal_conversations?`${job.conversations} of ${job.goal_conversations} conversations, ${job.seconds}s of ${job.goal_seconds}s`:`${Math.floor(job.seconds/60)}m ${job.seconds%60}s of ${job.goal_seconds/60} minutes`;
     $("conttitle").textContent="● "+job.title;
     $("contname").textContent=job.on?`Recording a conversation on ${job.on.toFixed(4)} MHz`:`Watching ${job.mhz.toFixed(2)} MHz ±0.9 MHz for someone to key up`;
     $("contsize").textContent=goal;
     $("contlimit").textContent="Only real transmissions are kept. Click any channel to listen and it steps aside until you stop.";
+  } else if(job&&job.kind==="ais"){
+    const left=job.ends_in, h=Math.floor(left/3600), m=Math.floor(left%3600/60);
+    $("conttitle").textContent=job.periodic?"● Ship tracking":"● AIS scan";
+    $("contname").textContent="Decoding ships on 161.975 and 162.025 MHz";
+    $("contsize").textContent=`${job.messages} message${job.messages===1?"":"s"} from ${job.ships} station${job.ships===1?"":"s"} (ships and shore) · `+(job.periodic?`${Math.floor(left/60)}:${String(left%60).padStart(2,"0")} left`:`${h}h ${m}m left`);
+    const ships=document.createElement("a"); ships.href="/ais/"; ships.textContent="View ships";
+    $("contlimit").replaceChildren(job.periodic?"A short AIS window, every 15 minutes while “Track ships” is ticked. Click any channel to listen and it steps aside. "
+      :"Listening, the band monitor, auto-recording and go-around recordings are paused until it ends. ",ships);
   } else if(job&&job.kind==="acars"){
     const left=job.ends_in, h=Math.floor(left/3600), m=Math.floor(left%3600/60);
     $("conttitle").textContent="● "+job.title+(job.reason?` · ${job.reason}`:"");
     $("contname").textContent=`Decoding ${job.freqs.length} channels, ${job.freqs[0]}–${job.freqs[job.freqs.length-1]} MHz`;
-    $("contsize").textContent=`${job.messages} message${job.messages===1?"":"s"} · ${h}h ${m}m left`;
+    $("contsize").textContent=`${job.messages} message${job.messages===1?"":"s"}`+(radioMode==="acars"?"":` · ${h}h ${m}m left`);
     const view=document.createElement("a"); view.href="/acars/"; view.textContent="View messages";
-    $("contlimit").replaceChildren("Listening, the band monitor and auto-recording are paused until it ends. ",view);
+    $("contlimit").replaceChildren(radioMode==="acars"?"Runs until you switch the radio to another mode. ":"Listening, the band monitor and auto-recording are paused until it ends. ",view);
   } else if(job){
-    const goaround=job.kind==="goaround";
-    $("conttitle").textContent=goaround?"● Go-around recording":"● Continuous recording";
+    const goaround=job.kind==="goaround"||job.kind==="emergency";
+    $("conttitle").textContent=job.kind==="emergency"?"● Emergency recording":goaround?"● Go-around recording":"● Continuous recording";
     $("contname").textContent=`${goaround?job.title+" · ":job.name+" "}(${job.mhz.toFixed(4)} MHz)`;
     const h=Math.floor(job.seconds/3600), m=Math.floor(job.seconds%3600/60);
     $("contsize").textContent=goaround?`${job.seconds}s recorded ·${Math.floor(job.ends_in/60)}:${String(job.ends_in%60).padStart(2,"0")} left`
@@ -331,17 +399,21 @@ function connectState(){
   const proto=location.protocol==="https:"?"wss":"ws", s=new WebSocket(`${proto}://${location.host}/ws/state`);
   s.onmessage=e=>{
     const m=JSON.parse(e.data); active=m.active;
+    setModeUI(m.radio_mode);
     if(m.mode==="monitor") clock=Date.now();
     renderContinuous(m.continuous,m.notice);
     $("autorec").checked=m.capture;
+    if(document.activeElement!==$("aisperiodic")) $("aisperiodic").checked=!!m.ais_periodic;
+    $("aislabel").classList.toggle("hide",!m.ais_installed);
+    $("aislabel").title=`Every ${Math.round((m.ais_period||900)/60)} minutes, while nobody is listening, the radio listens for ships (AIS) for ${Math.round(m.ais_window/6)/10} min. Anything else that needs the radio takes it back straight away. Ships, and these lengths, are on the Ships page.`;
     if(m.clips!==clipCount){ clipCount=m.clips; refreshClips(); }
     Object.keys(m.active).forEach(f=>lastHeard[f]=clock);
     paint();
     if(tab!=="clips"&&$("liveonly").checked&&visible().map(c=>c.id).join()!==listSig) draw();
     const lamp=$("lamp");
-    lamp.className="lamp "+(m.error?"bad":m.mode==="monitor"?"ok":"tune");
+    lamp.className="lamp "+(m.error?"bad":m.radio_mode==="off"&&!m.continuous?"":m.mode==="monitor"?"ok":"tune");
     const mins=Math.round(m.seconds/60);
-    $("stext").textContent=m.error||(m.mode==="listen"?"Listening":m.mode==="capture"?`Checking ${m.capturing.toFixed(4)} for a clip`:`Monitoring · ${Object.keys(m.active).length} on air · ${mins} min surveyed`);
+    $("stext").textContent=m.error||(m.continuous?m.continuous.title:m.radio_mode==="off"?"Radio off":m.radio_mode!=="scanner"?MODE_NAMES[m.radio_mode]:m.mode==="listen"?"Listening":m.mode==="capture"?`Checking ${m.capturing.toFixed(4)} for a clip`:`Monitoring · ${Object.keys(m.active).length} on air · ${mins} min surveyed`);
   };
   s.onclose=()=>{ $("lamp").className="lamp bad"; $("stext").textContent="Disconnected from the Pi"; setTimeout(connectState,3000); };
 }
@@ -376,19 +448,93 @@ $("cont").addEventListener("click",()=>{
   ws.send(JSON.stringify({continuous:true,transmissions:$("onlytx").checked}));
 });
 $("contstop").addEventListener("click",()=>fetch("/api/continuous/stop",{method:"POST"}));
-// End-time choices: next 5 AM, then a few fixed lengths
-(function fillAcarsEnd(){
-  const sel=$("acarsend"), five=new Date(); five.setHours(5,0,0,0); if(five<=Date.now()) five.setDate(five.getDate()+1);
-  const opts=[[five.getTime()/1000,"Until 5:00 AM"],...[1,2,4,8].map(h=>[0,`For ${h} hour${h>1?"s":""}`,h])];
-  sel.replaceChildren(...opts.map(([t,label,h])=>{ const o=document.createElement("option"); o.value=h?"h"+h:String(t); o.textContent=label; return o; }));
-})();
-$("acarsgo").addEventListener("click",async()=>{
-  const v=$("acarsend").value, until=v.startsWith("h")?Date.now()/1000+Number(v.slice(1))*3600:Number(v);
-  if(ws) stopAudio();
-  const r=await fetch("/api/acars/start",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({until})});
-  const text=await r.text(); let d={}; try{ d=JSON.parse(text); }catch(e){}
-  const problem=!r.ok?(text||"Couldn't start ACARS mode."):d.status==="busy"?`The radio is busy: ${d.recording}. Stop that first.`:"";
-  recNote(problem); $("recnote").classList.toggle("hide",!problem);
+// Radio mode switch
+const MODE_NAMES={scanner:"Scanner",acars:"ACARS mode",hunt:"Signal hunt",off:"Radio off"};
+const MODE_NOTES={
+  scanner:"Band monitor, listening and auto-recording. Go-arounds, emergencies, collections and ship tracking take the radio when they need it.",
+  acars:`Decodes airline datalink until you switch modes (classic ACARS or VDL2, chosen on the <a href="/acars/">ACARS page</a>). Go-arounds and emergencies still get recorded.`,
+  hunt:"Claude explores the spectrum: a free background sweep, and every few days a session within the monthly budget. Go-arounds and emergencies still take the radio for their recording.",
+  off:"Nothing uses the HackRF, not even go-arounds or emergencies, so hackrf tools can be run by hand.",
+};
+function setModeUI(mode){
+  if(!mode||mode===radioMode) return;
+  radioMode=mode;
+  document.querySelectorAll("#modes button").forEach(b=>{ b.classList.toggle("on",b.dataset.mode===mode); b.setAttribute("aria-checked",b.dataset.mode===mode); });
+  $("modenote").innerHTML=MODE_NOTES[mode];
+  const h=mode==="hunt";
+  ["tabs","tools","list"].forEach(id=>$(id).classList.toggle("hide",h));
+  $("hunt").classList.toggle("hide",!h);
+  clearInterval(huntTimer);
+  if(h){ if(ws) stopAudio(); refreshHunt(); huntTimer=setInterval(refreshHunt,4000); }
+}
+$("modes").addEventListener("click",async e=>{
+  const b=e.target.closest("button"); if(!b||b.dataset.mode===radioMode) return;
+  if(ws&&b.dataset.mode!=="scanner") stopAudio();
+  recNote("");
+  const r=await fetch("/api/mode",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({mode:b.dataset.mode})});
+  if(!r.ok) recNote(await r.text()||"Couldn't change the radio mode.");
+  else setModeUI((await r.json()).mode);
+});
+// Signal hunt
+const money=v=>"$"+(+v||0).toFixed(2);
+const when=t=>new Date(t*1000).toLocaleString([], {weekday:"short",day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"});
+function huntState(h){
+  const s=h.status||{}, fresh=s.updated&&Date.now()/1000-s.updated<120;
+  if(!h.installed) return "Not installed on this Pi.";
+  if(!fresh||s.state==="stopped") return "Starting…";
+  if(s.state==="session") return `<span class="pulse"></span><b>Session running</b> · ${esc(s.step||"Thinking")} · ${money(s.spent)} so far`;
+  if(Date.now()<huntQueued) return `<span class="pulse wait"></span><b style="color:var(--amber)">Starting a session…</b>`;
+  if(s.state==="error") return esc(s.error||"Something went wrong; see the scanner log.");
+  if(s.state==="surveying") return `Sweeping 24–1800 MHz in the background · ${s.survey_hours||0} h of survey in the last day`;
+  return "Starting…";
+}
+function drawFindings(list){
+  $("hfcount").textContent=list.length?String(list.length):"";
+  $("hfindings").innerHTML=list.length?list.map(f=>`<div class="find${f.image?"":" noimg"}">
+    ${f.image?`<a href="/hunt/img/${encodeURIComponent(f.image)}" target="_blank"><img src="/hunt/img/${encodeURIComponent(f.image)}" alt="" loading="lazy"></a>`:""}
+    <div><div class="fhead"><span class="freq">${(+f.mhz).toFixed(4)}</span><span class="fname">${esc(f.name)}</span><span class="conf ${esc(f.confidence||"")}">${esc(f.confidence||"?")}</span></div>
+    <div class="fmeta">${[f.category,f.modulation,f.decoder&&"decoded with "+f.decoder,f.width_khz&&f.width_khz+" kHz wide",when(f.t)].filter(Boolean).map(esc).join(" · ")}</div>
+    <div class="fsum">${esc(f.summary||"")}</div></div></div>`).join(""):`<div class="hdim">Nothing yet. Findings appear here as sessions work signals out.</div>`;
+}
+function drawSteps(steps,session){
+  $("hscost").textContent=session?` · ${when(session.started)} · ${money(session.cost)}${session.ended?"":" so far"}`:"";
+  const open=new Set([...document.querySelectorAll("#hsteps .st.open")].map(e=>e.dataset.id));
+  const atEnd=$("hunt").scrollHeight-$("hunt").scrollTop-$("hunt").clientHeight<40;
+  $("hsteps").innerHTML=steps.length?steps.map(s=>`<div class="st ${esc(s.kind)}${open.has(String(s.id))?" open":""}" data-id="${s.id}">${s.kind==="tool"?"▸ ":s.kind==="thinking"?"thinking: ":""}${esc(s.text||"")}${s.image?`<a href="/hunt/img/${encodeURIComponent(s.image)}" target="_blank"><img src="/hunt/img/${encodeURIComponent(s.image)}" alt="" loading="lazy"></a>`:""}</div>`).join("")
+    :`<div class="hdim">No sessions yet.</div>`;
+  if(atEnd&&session&&!session.ended) $("hunt").scrollTop=$("hunt").scrollHeight;
+}
+async function refreshHunt(){
+  let h; try{ h=await (await fetch("/api/hunt")).json(); }catch(e){ return; }
+  hunt=h;
+  const s=h.status||{}, running=s.state==="session";
+  if(running) huntQueued=0;
+  $("hstate").innerHTML=huntState(h);
+  $("hstate").classList.toggle("live",running||Date.now()<huntQueued);
+  const keyMsg=!h.has_key?`No API key yet. Put an Anthropic API key in <code>/mnt/data/scanner/hunt/anthropic.key</code> on sdrpi (mode 600). The background sweep runs without one.`:s.key_problem?esc(s.key_problem):"";
+  $("hkey").innerHTML=keyMsg; $("hkey").classList.toggle("hide",!keyMsg);
+  $("hrun").disabled=!h.has_key||running||h.budget-h.month_spent<0.1||Date.now()<huntQueued;
+  const month=new Date().toLocaleString([], {month:"long"});
+  $("hbtext").textContent=`${money(h.month_spent)} of ${money(h.budget)} used in ${month}`;
+  $("hbbar").style.width=Math.min(100,h.budget?h.month_spent/h.budget*100:100)+"%";
+  $("hbbar").style.background=h.month_spent>=h.budget?"var(--red)":"var(--amber)";
+  $("hbnext").textContent=running?"":s.next_session&&h.has_key?`next automatic session about ${when(s.next_session)}`:"";
+  $("hbnote").textContent=`${h.month_sessions} session${h.month_sessions===1?"":"s"} this month.`;
+  if(document.activeElement!==$("hbudgetin")) $("hbudgetin").value=h.budget;
+  drawFindings(h.findings);
+  drawSteps(h.steps,h.sessions[0]);
+  $("hsessions").innerHTML=h.sessions.slice(1).map(x=>`<div class="sess"><span class="when">${when(x.started)}</span><span>${money(x.cost)} · ${esc(x.reason||"running")}${x.summary?" · "+esc(x.summary):""}</span></div>`).join("")||`<div class="hdim">None.</div>`;
+}
+$("hsteps").addEventListener("click",e=>{ const st=e.target.closest(".st.result,.st.error"); if(st&&!e.target.closest("a")) st.classList.toggle("open"); });
+$("hrun").addEventListener("click",async()=>{
+  $("hrun").disabled=true; huntQueued=Date.now()+60000;
+  const r=await fetch("/api/hunt/run",{method:"POST"});
+  if(r.ok) refreshHunt(); else { huntQueued=0; $("hstate").textContent=await r.text(); }
+});
+$("hbudgetin").addEventListener("change",async e=>{
+  const v=Math.max(0,Math.min(100,Math.round(+e.target.value||0)));
+  await fetch("/api/acars/settings",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({hunt_budget:v})});
+  refreshHunt();
 });
 $("dismiss").addEventListener("click",()=>fetch("/api/continuous/dismiss",{method:"POST"}));
 $("rec").addEventListener("click",()=>{
@@ -398,6 +544,7 @@ $("rec").addEventListener("click",()=>{
   if(!recording) setRecording(true); else $("rec").textContent="Saving…";
 });
 $("autorec").addEventListener("change",e=>fetch("/api/capture",{method:"POST",body:JSON.stringify({on:e.target.checked})}));
+$("aisperiodic").addEventListener("change",e=>fetch("/api/acars/settings",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({ais_periodic:e.target.checked})}));
 $("vol").addEventListener("input",e=>{ $("volo").textContent=Math.round(e.target.value*100)+"%"; if(gainNode) gainNode.gain.value=+e.target.value; });
 $("sq").addEventListener("input",e=>{ $("sqo").textContent=e.target.value+" dB"; if(ws&&ws.readyState===1) ws.send(JSON.stringify({squelch:+e.target.value})); });
 $("gain").addEventListener("change",()=>{ if(tuned) listen(tuned); });

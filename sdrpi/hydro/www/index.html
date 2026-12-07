@@ -1,0 +1,264 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link rel="icon" href="/favicon.ico?v=2"><link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hydro</title>
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--ink:#1b1f24;--dim:#5d6672;--line:#e2e5ea;--grid:#eef0f3;--use:#2f6fd6;--use-band:rgba(47,111,214,.14);--gen:#2e8b57;--gen-band:rgba(46,139,87,.16);--warn:#c77d16;--ok:#2e8b57;--bad:#c0392b}
+@media (prefers-color-scheme:dark){:root{--bg:#121417;--card:#1b1e23;--ink:#e8eaed;--dim:#9aa3ae;--line:#2c3138;--grid:#23272d;--use:#5b9cf5;--use-band:rgba(91,156,245,.18);--gen:#4cc38a;--gen-band:rgba(76,195,138,.18);--warn:#e0a53c;--ok:#4cc38a;--bad:#ef6b5c}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
+header{padding:16px;max-width:1100px;margin:0 auto;display:flex;flex-wrap:wrap;gap:8px 16px;align-items:baseline}
+h1{font-size:22px;margin:0}
+#sub{color:var(--dim);font-size:13.5px;flex:1 1 300px}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden;background:var(--card)}
+.seg button{font:inherit;font-size:13px;border:0;background:none;color:var(--dim);padding:5px 11px;cursor:pointer}
+.seg button+button{border-left:1px solid var(--line)}
+.seg button.on{background:var(--use);color:#fff}
+.seg button:focus-visible{outline:2px solid var(--use);outline-offset:-2px}
+main{max-width:1100px;margin:0 auto;padding:0 16px 32px;display:grid;grid-template-columns:minmax(0,1fr);gap:14px}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:14px}
+.tile,.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px;min-width:0}
+.tile .n{font-size:30px;font-weight:650;font-variant-numeric:tabular-nums}
+.tile .n small{font-size:16px;font-weight:500;color:var(--dim);margin-left:2px}
+.tile .l{color:var(--dim);font-size:13px}
+.tile .n.gen{color:var(--gen)}
+.tile .n.range{font-size:23px;white-space:nowrap}
+h2{font-size:15px;margin:0 0 4px}
+.note{color:var(--dim);font-size:13px;margin:0 0 8px}
+.legend{display:flex;flex-wrap:wrap;gap:14px;font-size:13px;color:var(--dim);margin-bottom:6px}
+.legend i{display:inline-block;width:14px;height:10px;border-radius:2px;margin-right:5px;vertical-align:-1px}
+svg{display:block;width:100%;overflow:visible;touch-action:pan-y}
+svg text{fill:var(--dim);font-size:11px;font-variant-numeric:tabular-nums}
+table{width:100%;border-collapse:collapse;font-size:13.5px;font-variant-numeric:tabular-nums}
+th{text-align:left;color:var(--dim);font-weight:500;border-bottom:1px solid var(--line);padding:4px 6px}
+td{padding:4px 6px;border-bottom:1px solid var(--grid);white-space:nowrap}
+td.num,th.num{text-align:right}
+.scroll{overflow-x:auto;max-height:420px;overflow-y:auto}
+#tip{position:fixed;pointer-events:none;background:var(--ink);color:var(--bg);font-size:12.5px;padding:5px 8px;border-radius:6px;display:none;z-index:5;white-space:pre}
+.empty{color:var(--dim);font-size:13.5px;padding:8px 0}
+.nav{font-size:13px;color:var(--dim)} .nav a{color:var(--dim)}
+.drop{border:1.5px dashed var(--line);border-radius:10px;padding:16px;text-align:center;color:var(--dim);font-size:13.5px;cursor:pointer;transition:border-color .15s,background .15s}
+.drop.over{border-color:var(--use);background:var(--use-band);color:var(--ink)}
+.drop b{color:var(--use)}
+a.gobtn{display:inline-block;margin:0 0 10px;padding:8px 14px;border-radius:8px;background:var(--use);color:#fff;text-decoration:none;font-weight:600;font-size:14px}
+a.gobtn:hover,a.gobtn:focus-visible{filter:brightness(1.08);outline:2px solid var(--use);outline-offset:2px}
+#up-msg{font-size:13px;margin:8px 0 0}
+#up-msg.ok{color:var(--ok)} #up-msg.err{color:var(--bad)}
+.ups{list-style:none;padding:0;margin:8px 0 0;font-size:12.5px;color:var(--dim)}
+.ups li{padding:2px 0}
+details summary{cursor:pointer;color:var(--use);font-size:13px}
+details p{font-size:13px;color:var(--dim)}
+</style>
+</head>
+<body>
+<header><h1 id="title">Hydro</h1><div id="sub">Loading…</div>
+  <div class="seg" id="period" role="group" aria-label="Period"><button data-p="day" class="on">Day</button><button data-p="week">Week</button><button data-p="month">Month</button><button data-p="year">Year</button></div>
+</header>
+<main>
+  <div class="tiles" id="tiles"></div>
+  <section class="card">
+    <h2 id="chart-title">Usage</h2><p class="note" id="chart-note"></p>
+    <div class="legend" id="legend"></div>
+    <svg id="chart" height="260" role="img" aria-label="Electricity usage over time"></svg>
+  </section>
+  <section class="card">
+    <h2>By day</h2><p class="note">Newest first. Net is what the meter counts for billing (import minus anything sent back).</p>
+    <div class="scroll"><table id="days"></table></div>
+  </section>
+  <section class="card" id="upload-card">
+    <h2>Add Green Button data</h2>
+    <p><a class="gobtn" href="https://www.torontohydro.com/my-account/green-button-data" target="_blank" rel="noopener noreferrer">Open Toronto Hydro — Green Button ↗</a></p>
+    <p class="note">Log in there, go to <b>Green Button</b> → <i>Download My Data</i>, pick the date range and format <b>XML</b>, and download the file. Then drop it below. Re-uploading is safe: overlapping intervals are replaced, not duplicated.</p>
+    <div class="drop" id="drop" tabindex="0" role="button">Drop the Green Button <b>.xml</b> file here, or click to choose<input id="file" type="file" accept=".xml,text/xml,application/xml" hidden multiple></div>
+    <p id="up-msg"></p>
+    <ul class="ups" id="ups"></ul>
+    <details><summary>Why not read it straight off the meter?</summary>
+      <p>The Honeywell/Elster meter does transmit (a 900&nbsp;MHz encrypted mesh), but its readings are encrypted end to end, so they can't be decoded off the air. Green Button is the utility's own sanctioned export of the same 15-minute data.</p></details>
+  </section>
+  <p class="nav" id="nav"></p>
+</main>
+<div id="tip"></div>
+<script>
+const $ = id => document.getElementById(id);
+const SVG = "http://www.w3.org/2000/svg";
+const sv = (tag, attrs) => { const n = document.createElementNS(SVG, tag); for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v); return n; };
+const el = (tag, attrs, ...kids) => { const n = document.createElement(tag); for (const [k, v] of Object.entries(attrs || {})) n.setAttribute(k, v); n.append(...kids.filter(k => k !== null && k !== undefined)); return n; };
+const kwh = v => v == null ? "–" : v < 10 ? v.toFixed(2) : v < 100 ? v.toFixed(1) : Math.round(v).toLocaleString();
+const kw = v => v == null ? "–" : v.toFixed(2);
+const ago = s => s < 5400 ? `${Math.round(s / 60)} min ago` : s < 172800 ? `${Math.round(s / 3600)} h ago` : `${Math.round(s / 86400)} days ago`;
+const hm = t => new Date(t * 1000).toLocaleTimeString([], {hour: "numeric", minute: "2-digit"});
+const dayName = t => new Date(t * 1000).toLocaleDateString([], {weekday: "short", month: "short", day: "numeric"});
+const longDay = t => new Date(t * 1000).toLocaleDateString([], {weekday: "short", year: "numeric", month: "short", day: "numeric"});
+
+// Day → 15-minute intervals, Week → hourly, Month/Year → daily. "days" is counted back from the latest data, which lags about a day.
+const PERIODS = {day: {res: "interval", days: 1, bucket: "15 minutes"}, week: {res: "hour", days: 7, bucket: "hour"},
+                 month: {res: "day", days: 31, bucket: "day"}, year: {res: "day", days: 366, bucket: "day"}};
+let period = "day";
+try { const s = localStorage.getItem("hydro-period"); if (PERIODS[s]) period = s; } catch (e) {}
+
+function tip(e, text) { const t = $("tip"); t.textContent = text; t.style.display = "block"; t.style.left = Math.min(e.clientX + 12, innerWidth - t.offsetWidth - 8) + "px"; t.style.top = (e.clientY - t.offsetHeight - 10) + "px"; }
+function hideTip() { $("tip").style.display = "none"; }
+
+// Bars of energy per bucket: import up from zero, export (if any) down below zero.
+function barChart(svg, buckets, opts) {
+  svg.replaceChildren();
+  const W = svg.clientWidth || 700, H = +svg.getAttribute("height"), L = 44, R = 10, T = 10, B = 24;
+  if (!buckets.length) { const t = sv("text", {x: L, y: H / 2}); t.textContent = "No data in this period."; svg.append(t); return; }
+  let hi = Math.max(1e-6, ...buckets.map(b => b.imp)), lo = opts.export ? -Math.max(0, ...buckets.map(b => b.exp)) : 0;
+  const nice = (v) => { if (v === 0) return 0; const p = Math.pow(10, Math.floor(Math.log10(Math.abs(v)))); const s = [1, 2, 2.5, 5, 10].find(s => Math.abs(v) / (s * p) <= 5) || 10; return Math.sign(v) * Math.ceil(Math.abs(v) / (s * p)) * s * p; };
+  hi = nice(hi); lo = lo ? nice(lo) : 0;
+  const t0 = buckets[0].t, t1 = buckets[buckets.length - 1].t;
+  const span = t1 - t0 || 1, slot = (W - L - R) / buckets.length;
+  const x = t => L + (W - L - R) * (t - t0) / span, y = v => T + (H - T - B) * (1 - (v - lo) / (hi - lo || 1));
+  // y gridlines
+  const steps = 4, stepv = (hi - lo) / steps;
+  for (let i = 0; i <= steps; i++) {
+    const v = lo + stepv * i;
+    svg.append(sv("line", {x1: L, x2: W - R, y1: y(v), y2: y(v), stroke: v === 0 && lo < 0 ? "var(--dim)" : "var(--grid)"}));
+    const t = sv("text", {x: L - 6, y: y(v) + 4, "text-anchor": "end"}); t.textContent = kwh(Math.abs(v)); svg.append(t);
+  }
+  const bw = Math.max(1, slot * 0.8);
+  for (const b of buckets) {
+    const cx = x(b.t);
+    if (b.imp > 0) svg.append(sv("rect", {x: cx - bw / 2, y: y(b.imp), width: bw, height: Math.max(0.5, y(0) - y(b.imp)), fill: "var(--use)", rx: slot > 4 ? 1 : 0}));
+    if (opts.export && b.exp > 0) svg.append(sv("rect", {x: cx - bw / 2, y: y(0), width: bw, height: Math.max(0.5, y(-b.exp) - y(0)), fill: "var(--gen)", rx: slot > 4 ? 1 : 0}));
+  }
+  const labels = Math.max(2, Math.floor((W - L) / 110));
+  for (let i = 0; i <= labels; i++) {
+    const t = t0 + span * i / labels, text = sv("text", {x: Math.min(W - R, Math.max(L, x(t))), y: H - 6, "text-anchor": i === 0 ? "start" : i === labels ? "end" : "middle"});
+    text.textContent = span > 3 * 86400 ? dayName(t) : hm(t); svg.append(text);
+  }
+  const cross = sv("rect", {y: T, width: bw, height: H - T - B, fill: "var(--ink)", opacity: 0.06, visibility: "hidden"});
+  const hit = sv("rect", {x: L, y: T, width: W - L - R, height: H - T - B, fill: "transparent"});
+  svg.append(cross, hit);
+  const move = e => {
+    const box = svg.getBoundingClientRect(), px = e.clientX - box.left;
+    let best = buckets[0], bd = 1e9;
+    for (const b of buckets) { const d = Math.abs(x(b.t) - px); if (d < bd) { bd = d; best = b; } }
+    cross.setAttribute("x", x(best.t) - bw / 2); cross.setAttribute("visibility", "visible");
+    tip(e, opts.tip(best));
+  };
+  hit.addEventListener("pointermove", move);
+  hit.addEventListener("pointerdown", move);
+  hit.addEventListener("pointerleave", () => { cross.setAttribute("visibility", "hidden"); hideTip(); });
+}
+
+function tile(n, unit, label, cls) {
+  return el("div", {class: "tile"}, el("div", {class: "n" + (cls ? " " + cls : "")}, String(n), unit ? el("small", null, unit) : null), el("div", {class: "l"}, label));
+}
+
+async function refresh() {
+  let s, data;
+  const P = PERIODS[period];
+  try {
+    [s, data] = await Promise.all([
+      fetch("api/summary", {cache: "no-store"}).then(r => r.json()),
+      fetch(`api/series?res=${P.res}&days=${P.days}`, {cache: "no-store"}).then(r => r.json())]);
+  } catch (e) { $("sub").textContent = "Can't reach the hydro store on sdrpi."; return; }
+
+  if (!s.count) {
+    $("sub").textContent = "No data yet — add a Green Button file below to get started.";
+    $("tiles").replaceChildren();
+    barChart($("chart"), [], {});
+    $("chart-note").textContent = "";
+    $("days").replaceChildren(el("tr", null, el("td", {class: "empty"}, "No data yet.")));
+    renderUploads(s);
+    return;
+  }
+  const exp = s.has_export;
+  $("sub").textContent = `${kwh(s.import_kwh)} kWh used over ${s.count.toLocaleString()} intervals, ${longDay(s.first)} to ${longDay(s.last_start)} · latest ${ago(s.now - s.last_end)}`;
+
+  const tiles = [];
+  const li = s.last_interval;
+  if (li) tiles.push(tile(kw(li.import_wh / (li.duration / 3600) / 1000), "kW", `Latest 15 min (${hm(li.start)})`));
+  // period totals from the fetched series
+  const totImp = data.series.reduce((a, b) => a + (b.imp_wh || 0), 0) / 1000;
+  const totExp = data.series.reduce((a, b) => a + (b.exp_wh || 0), 0) / 1000;
+  tiles.push(tile(kwh(totImp), "kWh", `This ${period}, used`));
+  if (exp) { tiles.push(tile(kwh(totExp), "kWh", `This ${period}, sent back`, "gen")); tiles.push(tile(kwh(totImp - totExp), "kWh", `This ${period}, net`)); }
+  if (s.peak_kw) tiles.push(tile(kw(s.peak_kw.kw), "kW", `Peak demand (${new Date(s.peak_kw.start * 1000).toLocaleDateString([], {month: "short", day: "numeric"})} ${hm(s.peak_kw.start)})`, "range"));
+  tiles.push(tile(kwh(s.import_kwh), "kWh", "All time, used"));
+  if (exp) tiles.push(tile(kwh(s.export_kwh), "kWh", "All time, sent back", "gen"));
+  $("tiles").replaceChildren(...tiles);
+
+  const buckets = data.series.map(b => ({t: b.t, imp: (b.imp_wh || 0) / 1000, exp: (b.exp_wh || 0) / 1000, dur: b.duration || null}));
+  $("chart-note").textContent = `Energy per ${P.bucket}, ${{day: "last 24 hours", week: "last 7 days", month: "last 31 days", year: "last year"}[period]} of data.`;
+  $("legend").replaceChildren(
+    el("span", null, el("i", {style: "background:var(--use)"}), "Used (kWh)"),
+    ...(exp ? [el("span", null, el("i", {style: "background:var(--gen)"}), "Sent back (kWh)")] : []));
+  barChart($("chart"), buckets, {export: exp, tip: b => {
+    const when = P.res === "day" ? longDay(b.t) : P.res === "hour" ? `${dayName(b.t)} ${hm(b.t)}` : `${dayName(b.t)} ${hm(b.t)}`;
+    const avg = b.dur ? `\n${kw(b.imp * 1000 / (b.dur / 3600) / 1000)} kW average` : "";
+    return `${when}\n${kwh(b.imp)} kWh used${exp && b.exp ? `\n${kwh(b.exp)} kWh sent back` : ""}${avg}`;
+  }});
+
+  const t = await fetch(`api/days?days=${period === "year" ? 366 : 60}`, {cache: "no-store"}).then(r => r.json());
+  const cols = exp ? ["Day", "Used", "Sent back", "Net", "Peak", "Intervals"] : ["Day", "Used", "Net", "Peak", "Intervals"];
+  const head = el("tr", null, ...cols.map((h, i) => el("th", i ? {class: "num"} : null, h)));
+  const body = t.days.map(r => el("tr", null,
+    el("td", null, longDay(new Date(r.day + "T12:00").getTime() / 1000)),
+    el("td", {class: "num"}, `${kwh(r.import_kwh)}`),
+    ...(exp ? [el("td", {class: "num"}, kwh(r.export_kwh))] : []),
+    el("td", {class: "num"}, kwh(r.net_kwh)),
+    el("td", {class: "num"}, r.peak_kw == null ? "–" : `${kw(r.peak_kw)} kW`),
+    el("td", {class: "num"}, r.n.toLocaleString())));
+  $("days").replaceChildren(...(body.length ? [head, ...body] : [el("tr", null, el("td", {class: "empty"}, "No days yet."))]));
+  renderUploads(s);
+}
+
+function renderUploads(s) {
+  const ups = (s.uploads || []).slice(0, 6).map(u => el("li", null,
+    `${new Date(u.received * 1000).toLocaleString([], {month: "short", day: "numeric", hour: "numeric", minute: "2-digit"})} — `
+    + `${u.name || "file"}: ${u.added.toLocaleString()} new${u.updated ? `, ${u.updated.toLocaleString()} changed` : ""}`
+    + `${u.first ? ` (${new Date(u.first * 1000).toLocaleDateString()}–${new Date(u.last * 1000).toLocaleDateString()})` : ""}`));
+  $("ups").replaceChildren(...ups);
+}
+
+async function uploadFiles(files) {
+  const msg = $("up-msg"); msg.className = ""; msg.textContent = "Uploading…";
+  let added = 0, read = 0, bad = [];
+  for (const f of files) {
+    try {
+      const buf = await f.arrayBuffer();
+      const r = await fetch("api/upload", {method: "POST", headers: {"Content-Type": "application/xml", "X-Filename": f.name.replace(/[^\x20-\x7e]/g, "")}, body: buf});
+      const j = await r.json();
+      if (!r.ok) { bad.push(`${f.name}: ${j.error || r.status}`); continue; }
+      added += j.added; read += j.readings;
+    } catch (e) { bad.push(`${f.name}: ${e.message}`); }
+  }
+  if (bad.length) { msg.className = "err"; msg.textContent = bad.join("; "); }
+  else { msg.className = "ok"; msg.textContent = `Added ${added.toLocaleString()} new interval${added === 1 ? "" : "s"} from ${read.toLocaleString()} reading${read === 1 ? "" : "s"}.`; }
+  refresh();
+}
+
+const drop = $("drop"), file = $("file");
+drop.addEventListener("click", () => file.click());
+drop.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); file.click(); } });
+file.addEventListener("change", () => { if (file.files.length) uploadFiles(file.files); file.value = ""; });
+["dragenter", "dragover"].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.add("over"); }));
+["dragleave", "drop"].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); if (ev === "dragleave" && drop.contains(e.relatedTarget)) return; drop.classList.remove("over"); }));
+drop.addEventListener("drop", e => { const f = [...e.dataTransfer.files].filter(f => /\.xml$/i.test(f.name) || /xml/.test(f.type)); if (f.length) uploadFiles(f); });
+
+document.querySelectorAll("#period button").forEach(b => {
+  b.classList.toggle("on", b.dataset.p === period);
+  b.addEventListener("click", () => {
+    period = b.dataset.p;
+    try { localStorage.setItem("hydro-period", period); } catch (e) {}
+    document.querySelectorAll("#period button").forEach(x => x.classList.toggle("on", x === b));
+    refresh();
+  });
+});
+
+// Nav, shared across every page on the Pi
+$("nav").innerHTML = 'sdrpi: <a href="/home/">Home</a> · <a href="/">Scanner</a> · <a href="/acars/">ACARS</a> · <a href="/flights/">Flights</a> · <a href="/ais/">Ships</a> · <a href="/weather/">Weather</a> · <a href="/cars/">Car counter</a> · <a href="/bluetooth/">Bluetooth</a> · <a href="/wifi/">Wi-Fi</a> · <a href="/status/">Status</a> · <a href="http://sdrpi.local/fitness/">Fitness</a> · <a href="/scale/">Scale</a> · <span aria-current="page">Hydro</span> | garage_pi: <a href="http://piaware.local/aircraft/">Aircraft log</a> · <a href="http://piaware.local/aircraft/display/">Display</a> · <a href="http://piaware.local/skyaware/">SkyAware</a> · <a href="http://piaware.local/bluetooth/">Bluetooth</a> · <a href="http://piaware.local/status/">Status</a> | tvpi: <a href="http://tvpi.local:9981/">TVHeadend</a> · <a href="http://tvpi.local:8765/">Car Finder</a>';
+
+let resizeTimer;
+addEventListener("resize", () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(refresh, 200); });
+refresh();
+setInterval(refresh, 300000);
+</script>
+</body>
+</html>

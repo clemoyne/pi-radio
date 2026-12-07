@@ -61,7 +61,7 @@ details summary { cursor: pointer; color: var(--muted); font-size: 12.5px; margi
 <main>
   <header>
     <h1>ACARS Messages</h1>
-    <span class="note"><a href="/">Scanner</a> · <a href="/bluetooth/">Bluetooth</a> · <a href="/wifi/">Wi-Fi</a> · <a href="/flights/">Flights</a> · <a href="/weather/">Weather</a> · <a href="/status/">Status</a> · <a href="http://piaware.local/aircraft/">garage_pi</a> · <span id="updated">Loading…</span></span>
+    <span class="note">sdrpi: <a href="/home/">Home</a> · <a href="/">Scanner</a> · <span aria-current="page">ACARS</span> · <a href="/flights/">Flights</a> · <a href="/ais/">Ships</a> · <a href="/weather/">Weather</a> · <a href="/cars/">Car counter</a> · <a href="/bluetooth/">Bluetooth</a> · <a href="/wifi/">Wi-Fi</a> · <a href="/status/">Status</a> · <a href="http://sdrpi.local/fitness/">Fitness</a> · <a href="/scale/">Scale</a> · <a href="/hydro/">Hydro</a> | garage_pi: <a href="http://piaware.local/aircraft/">Aircraft log</a> · <a href="http://piaware.local/aircraft/display/">Display</a> · <a href="http://piaware.local/skyaware/">SkyAware</a> · <a href="http://piaware.local/bluetooth/">Bluetooth</a> · <a href="http://piaware.local/status/">Status</a> | tvpi: <a href="http://tvpi.local:9981/">TVHeadend</a> · <a href="http://tvpi.local:8765/">Car Finder</a> · <span id="updated">Loading…</span></span>
   </header>
 
   <section class="card">
@@ -76,7 +76,8 @@ details summary { cursor: pointer; color: var(--muted); font-size: 12.5px; margi
     <h2 style="margin-top:12px">Automatic switching</h2>
     <label class="setting"><input type="checkbox" id="s-vdl2"> Decode VDL2 (136.65–136.975 MHz) instead of classic ACARS (129–131 MHz). Most airline datalink now travels over VDL2; its messages appear here the same way. Takes effect the next time ACARS mode starts</label>
     <label class="setting"><input type="checkbox" id="s-goaround"> Go-arounds interrupt ACARS mode to record the departures channel for 5 minutes, then ACARS mode carries on until its end time</label>
-    <label class="setting"><input type="checkbox" id="s-emergency"> Start ACARS mode while an aircraft in range squawks an emergency (7500, 7600 or 7700), and for 10 minutes after. It takes over from listening and auto-recording, but waits for a go-around or your own continuous recording to finish</label>
+    <label class="setting"><input type="checkbox" id="s-approach"> When an aircraft in range squawks an emergency (7500, 7600 or 7700), decode ACARS for a minute, then record the approach channel it's likely on for 15 minutes: Billy Bishop's if it's heading there, otherwise Pearson Arrival. It interrupts ACARS mode, listening and auto-recording, but waits for a go-around or your own continuous recording to finish. Squawks held for under 15 seconds are ignored, since a single garbled reply can read as one</label>
+    <label class="setting"><input type="checkbox" id="s-emergency"> Start ACARS mode while an aircraft in range squawks an emergency (7500, 7600 or 7700), and for 10 minutes after; with the setting above, it starts once that recording ends. It takes over from listening and auto-recording, but waits for a go-around or your own continuous recording to finish</label>
     <p class="note" id="emergency-now"></p>
   </section>
 
@@ -174,6 +175,7 @@ function renderSettings(s) {
   $("s-vdl2").checked = s.acars_vdl2;
   $("s-goaround").checked = s.goaround_interrupts_acars;
   $("s-emergency").checked = s.emergency_starts_acars;
+  $("s-approach").checked = s.emergency_records_approach;
   const names = s.emergencies.map(v => `${v.callsign || v.reg || v.hex} squawking ${v.squawk}`);
   $("emergency-now").textContent = names.length ? `Emergency squawk in range now: ${names.join(", ")}.${s.declined ? " You stopped ACARS mode for it, so it stays off until the emergency ends." : ""}`
     : "No emergency squawks in range (checked once a minute from the garage Pi's aircraft log).";
@@ -181,12 +183,13 @@ function renderSettings(s) {
 async function saveSettings() {
   const r = await fetch("/api/acars/settings", {method: "POST", headers: {"Content-Type": "application/json"},
     body: JSON.stringify({acars_vdl2: $("s-vdl2").checked, goaround_interrupts_acars: $("s-goaround").checked,
-                          emergency_starts_acars: $("s-emergency").checked})});
+                          emergency_starts_acars: $("s-emergency").checked, emergency_records_approach: $("s-approach").checked})});
   renderSettings(await r.json());
 }
 $("s-vdl2").addEventListener("change", saveSettings);
 $("s-goaround").addEventListener("change", saveSettings);
 $("s-emergency").addEventListener("change", saveSettings);
+$("s-approach").addEventListener("change", saveSettings);
 
 async function load() {
   try {

@@ -2,8 +2,8 @@
   "name": "sdrpi",
   "output": "/run/pistatus/status.json",
   "history": "/mnt/data/pistatus/history.json",
-  "pages": [["Scanner", "/"], ["Bluetooth", "/bluetooth/"], ["Wi-Fi", "/wifi/"], ["Flights", "/flights/"], ["Weather", "/weather/"]],
-  "services": ["sdrpi-scanner", "bletracker", "flightstore", "log2ram", "pistatus-power.path"],
+  "pages": [["sdrpi", [["Home", "/home/"], ["Scanner", "/"], ["ACARS", "/acars/"], ["Flights", "/flights/"], ["Ships", "/ais/"], ["Weather", "/weather/"], ["Car counter", "/cars/"], ["Bluetooth", "/bluetooth/"], ["Wi-Fi", "/wifi/"], ["Status", "/status/"], ["Fitness", "http://sdrpi.local/fitness/"], ["Scale", "/scale/"], ["Hydro", "/hydro/"]]], ["garage_pi", [["Aircraft log", "http://piaware.local/aircraft/"], ["Display", "http://piaware.local/aircraft/display/"], ["SkyAware", "http://piaware.local/skyaware/"], ["Bluetooth", "http://piaware.local/bluetooth/"], ["Status", "http://piaware.local/status/"]]], ["tvpi", [["TVHeadend", "http://tvpi.local:9981/"], ["Car Finder", "http://tvpi.local:8765/"]]]],
+  "services": ["sdrpi-scanner", "bletracker", "flightstore", "scalestore", "hydrostore", "log2ram", "pistatus-power.path"],
   "disks": ["/", "/mnt/data"],
   "fresh": [
     {"name": "Bluetooth tracker data", "path": "/run/bletracker/data.json", "max_age": 300},

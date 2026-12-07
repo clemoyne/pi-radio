@@ -13,6 +13,11 @@ StandardOutput=append:/mnt/data/logs/scanner.log
 StandardError=append:/mnt/data/logs/scanner.log
 Restart=on-failure
 RestartSec=5
+NoNewPrivileges=yes
+ReadWritePaths=/mnt/data/scanner
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
 
 [Install]
 WantedBy=multi-user.target

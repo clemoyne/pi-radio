@@ -196,9 +196,18 @@ function render() {
   document.querySelectorAll(".pi-name").forEach(n => n.textContent = data.name);
   const nav = $("nav");
   nav.replaceChildren();
-  data.pages.forEach(([name, url]) => { const a = el("a", null, name); a.href = url; nav.append(a, " · "); });
-  if (data.peer) { const a = el("a", null, `${data.peer.name} status`); a.href = data.peer.page; nav.append(a, " · "); }
-  nav.append(el("span", null, `Checked ${new Date(data.generated * 1000).toLocaleTimeString([], {hour: "numeric", minute: "2-digit"})}`));
+  // Groups of [name, url] per Pi; this page shows as plain text
+  data.pages.forEach(([pi, links], i) => {
+    nav.append(`${i ? " | " : ""}${pi}: `);
+    links.forEach(([name, url], j) => {
+      if (j) nav.append(" · ");
+      const here = url === location.pathname;
+      const a = here ? el("span", null, name) : el("a", null, name);
+      if (here) a.setAttribute("aria-current", "page"); else a.href = url;
+      nav.append(a);
+    });
+  });
+  nav.append(" · ",el("span", null, `Checked ${new Date(data.generated * 1000).toLocaleTimeString([], {hour: "numeric", minute: "2-digit"})}`));
 
   const alerts = $("alerts");
   alerts.replaceChildren();

@@ -44,6 +44,9 @@ MAX_INTERESTING = 300
 MAX_WATCH_VISITS = 100
 MAX_TRACK_POINTS = 5000
 EMERGENCY_SQUAWKS = ("7500", "7600", "7700")
+# A single corrupted reply can read as an emergency code, so one counts only once it has been held this long
+# (at least two polls in a row)
+EMERGENCY_CONFIRM_SECONDS = POLL_SECONDS
 IN_RANGE_SECONDS = 60  # "in range now", matching SkyAware; live visits last VISIT_GAP_SECONDS
 EMERGENCY_LIST_SECONDS = 30 * 86400
 MAX_EMERGENCY_LIST = 50
@@ -90,6 +93,10 @@ VISIT_COLUMNS = ["id", "hex", "reg", "type", "category", "callsign", "operator",
 DESCRIBE_COLUMNS = ["hex", "reg", "type", "icao_type", "make", "model", "registrant", "operator", "callsign", "category",
                     "grp", "tags", "private", "cargo", "ladd"]
 MAX_DESCRIBE = 30
+# /nearby: the planes closest to the receiver, cut down to what the PyPortal draws
+NEARBY_SEEN_POS_SECONDS = 30  # positions older than this are left out, as the PyPortal did
+NEARBY_DEFAULT, MAX_NEARBY = 16, 50
+MAX_NEARBY_ALSO = 20
 REGISTRY_COLUMNS =["make", "model", "year", "aircraft_class", "registrant_type", "registrant", "owner_state",
                     "owner_country"]
 WATCH_MATCH = """((w.kind = 'callsign' AND v.callsign = w.value) OR (w.kind = 'reg' AND v.reg_norm = w.value)
@@ -183,6 +190,12 @@ def aircraft_identity(hexid):
     return record.get("r") or n_number(value) or canadian_reg(value), record.get("t")
 
 
+def emergency_confirmed(visit, now):
+    """True once a live visit has held an emergency squawk for EMERGENCY_CONFIRM_SECONDS."""
+    return (visit["squawk"] in EMERGENCY_SQUAWKS
+            and now - visit.get("squawk_since", now) >= EMERGENCY_CONFIRM_SECONDS)
+
+
 def is_private(visit):
     # A best guess: the feed has no such field. Flying under its own registration is the usual private pattern;
     # fractional and charter jets use company callsigns but are registered to LLCs and co-owners.
@@ -197,6 +210,20 @@ def distance_km(lat1, lon1, lat2, lon2):
     r = math.radians
     a = math.sin(r(lat2 - lat1) / 2) ** 2 + math.cos(r(lat1)) * math.cos(r(lat2)) * math.sin(r(lon2 - lon1) / 2) ** 2
     return 6371 * 2 * math.asin(math.sqrt(a))
+
+
+def bearing_deg(lat1, lon1, lat2, lon2):
+    r = math.radians
+    y = math.sin(r(lon2 - lon1)) * math.cos(r(lat2))
+    x = math.cos(r(lat1)) * math.sin(r(lat2)) - math.sin(r(lat1)) * math.cos(r(lat2)) * math.cos(r(lon2 - lon1))
+    return (math.degrees(math.atan2(y, x)) + 360) % 360
+
+
+def first_of(aircraft, *keys):
+    for key in keys:
+        if aircraft.get(key) is not None:
+            return aircraft[key]
+    return None
 
 
 def is_airliner(visit):
@@ -408,10 +435,67 @@ class ApiHandler(http.server.BaseHTTPRequestHandler):
             found[hexid] = {c: visit.get(c) for c in DESCRIBE_COLUMNS}
         self.respond(200, {"aircraft": found})
 
+    def respond_nearby(self, query):
+        """The planes closest to the receiver, for the PyPortal, which takes seconds to read all of aircraft.json.
+        One JSON object per line: first {"now", "total"} (total counts every plane with a recent position), then
+        the nearest `limit` planes at or below `ceiling` feet (0 for any altitude), nearest first, then any of
+        `also` (hex codes, callsigns or registrations, comma-separated) that are in range but weren't among them."""
+        def number(name, default):
+            value = query.get(name, [""])[0]
+            return int(value) if value.isdigit() else default
+        limit = min(number("limit", NEARBY_DEFAULT), MAX_NEARBY)
+        ceiling = number("ceiling", 0)
+        also = {normalize_reg(token) for token in query.get("also", [""])[0].split(",")[:MAX_NEARBY_ALSO]} - {None, ""}
+        try:
+            with open(AIRCRAFT_JSON) as f:
+                feed = json.load(f)
+            with open(RECEIVER_JSON) as f:
+                receiver = json.load(f)
+            home = (receiver["lat"], receiver["lon"])
+        except (OSError, ValueError, KeyError):
+            self.respond(503, {"error": "No feed from dump1090"})
+            return
+        planes = []
+        for aircraft in feed.get("aircraft", []):
+            lat, lon = aircraft.get("lat"), aircraft.get("lon")
+            if lat is None or lon is None or aircraft.get("seen_pos", 999) >= NEARBY_SEEN_POS_SECONDS:
+                continue
+            planes.append({
+                "hex": aircraft.get("hex", "").replace("~", ""),
+                "callsign": (aircraft.get("flight") or "").strip(),
+                "lat": round(lat, 5), "lon": round(lon, 5),
+                "alt": first_of(aircraft, "alt_baro", "alt_geom"), "gs": aircraft.get("gs"),
+                "track": first_of(aircraft, "track", "true_heading", "mag_heading"),
+                "vr": first_of(aircraft, "baro_rate", "geom_rate"),
+                "squawk": aircraft.get("squawk"), "category": aircraft.get("category"),
+                "km": round(distance_km(home[0], home[1], lat, lon), 2),
+                "bearing": round(bearing_deg(home[0], home[1], lat, lon)),
+            })
+        planes.sort(key=lambda a: a["km"])
+        below = [a for a in planes if not ceiling or (isinstance(a["alt"], (int, float)) and a["alt"] <= ceiling)]
+        chosen = below[:limit]
+        for a in planes:
+            if a in chosen:
+                continue
+            visit = self.live.get(a["hex"]) or {}
+            if also & {normalize_reg(a["hex"]), normalize_reg(a["callsign"]), normalize_reg(visit.get("reg"))}:
+                chosen.append(a)
+        lines = [{"now": int(feed.get("now", time.time())), "total": len(planes)}] + chosen
+        body = "".join(json.dumps(line, separators=(",", ":")) + "\n" for line in lines).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/x-ndjson")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(body)
+
     def do_GET(self):
         url = urllib.parse.urlsplit(self.path)
         if url.path == API_PREFIX + "/describe":
             self.respond_describe(urllib.parse.parse_qs(url.query))
+            return
+        if url.path == API_PREFIX + "/nearby":
+            self.respond_nearby(urllib.parse.parse_qs(url.query))
             return
         track = re.fullmatch(re.escape(API_PREFIX) + r"/track/(\d+)", url.path)
         if track:
@@ -732,9 +816,11 @@ class AircraftLog:
         visit["last_seen"] = now
         visit["messages"] = aircraft.get("messages", visit["messages"])
         visit["category"] = aircraft.get("category", visit["category"])
-        visit["squawk"] = aircraft.get("squawk", visit["squawk"])
-        if visit["squawk"] in EMERGENCY_SQUAWKS:
-            visit["emergency"] = visit["squawk"]
+        squawk = aircraft.get("squawk", visit["squawk"])
+        if squawk != visit["squawk"]:
+            visit["squawk"], visit["squawk_since"] = squawk, now
+        if emergency_confirmed(visit, now):
+            visit["emergency"] = squawk
         if aircraft.get("mlat"):
             visit["mlat"] = 1
         rssi = aircraft.get("rssi")
@@ -875,7 +961,9 @@ class AircraftLog:
                 columns, match), params + [MAX_WATCH_VISITS])
             watches.append(watch)
         in_range = [v for v in self.live.values() if now - v["last_seen"] <= IN_RANGE_SECONDS]
-        emergencies_now = [{c: v[c] for c in VISIT_COLUMNS} for v in in_range if v["squawk"] in EMERGENCY_SQUAWKS]
+        # With the last position, so sdrpi can tell which airport's approach it's likely on
+        emergencies_now = [{**{c: v[c] for c in VISIT_COLUMNS}, "position": v["last_position"]}
+                           for v in in_range if emergency_confirmed(v, now)]
         emergencies = self.rows("""SELECT %s FROM visits WHERE emergency IS NOT NULL AND last_seen >= ?
                                    ORDER BY last_seen DESC LIMIT ?""" % columns, (now - EMERGENCY_LIST_SECONDS, MAX_EMERGENCY_LIST))
         return {

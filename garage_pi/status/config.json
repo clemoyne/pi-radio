@@ -2,7 +2,7 @@
   "name": "garage_pi",
   "output": "/run/pistatus/status.json",
   "history": "/var/lib/pistatus/history.json",
-  "pages": [["SkyAware", "/skyaware/"], ["Aircraft log", "/aircraft/"], ["Bluetooth", "/bluetooth/"], ["Flights", "http://sdrpi.local:8080/flights/"], ["Weather", "http://sdrpi.local:8080/weather/"]],
+  "pages": [["sdrpi", [["Home", "http://sdrpi.local:8080/home/"], ["Scanner", "http://sdrpi.local:8080/"], ["ACARS", "http://sdrpi.local:8080/acars/"], ["Flights", "http://sdrpi.local:8080/flights/"], ["Ships", "http://sdrpi.local:8080/ais/"], ["Weather", "http://sdrpi.local:8080/weather/"], ["Car counter", "http://sdrpi.local:8080/cars/"], ["Bluetooth", "http://sdrpi.local:8080/bluetooth/"], ["Wi-Fi", "http://sdrpi.local:8080/wifi/"], ["Status", "http://sdrpi.local:8080/status/"], ["Fitness", "http://sdrpi.local/fitness/"], ["Scale", "http://sdrpi.local:8080/scale/"], ["Hydro", "http://sdrpi.local:8080/hydro/"]]], ["garage_pi", [["Aircraft log", "/aircraft/"], ["Display", "/aircraft/display/"], ["SkyAware", "/skyaware/"], ["Bluetooth", "/bluetooth/"], ["Status", "/status/"]]], ["tvpi", [["TVHeadend", "http://tvpi.local:9981/"], ["Car Finder", "http://tvpi.local:8765/"]]]],
   "services": ["piaware", "dump1090-fa", "lighttpd", "aircraftlog", "bletracker", "piuptime.timer", "pistatus-power.path"],
   "disks": ["/"],
   "fresh": [

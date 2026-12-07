@@ -8,6 +8,21 @@ Overall project state (what's built across the three Pis, what's next) is kept i
 - Reach it with `ssh piaware`
 - Runs PiAware, which must not be disrupted
 - Raspbian 10 (buster), Python 3.7, no swap, no RTC. Don't run `apt` upgrades. The memory cgroup is disabled, so systemd `MemoryMax` has no effect.
+- Every page's top links list every page, grouped by Pi: sdrpi (Home, Scanner, ACARS, Flights, Ships, Weather, Car counter, Bluetooth, Wi-Fi, Status, Fitness, Scale), garage_pi (Aircraft log, Display, SkyAware, Bluetooth, Status) and tvpi (TVHeadend, http://tvpi.local:9981/). The page itself shows as plain text, its own Pi's links are relative and the others use `.local` names. The status pages draw theirs from `status/config.json`'s `pages`. SkyAware's own page is never edited. A new page gets added to every list
+
+## Wi-Fi power saving
+
+Off, by `/etc/systemd/system/wifi-powersave-off.service` (runs `/sbin/iwconfig wlan0 power off` when wlan0 appears). With it on, dhcpcd logged "carrier lost" 30 times in 11 days on a -46 dBm signal. Check with `/sbin/iwconfig wlan0 | grep Power`. Remove: `sudo systemctl disable --now wifi-powersave-off`, delete the unit file, `sudo systemctl daemon-reload`; power saving comes back at the next reboot.
+
+## Wi-Fi watchdog
+
+Since 20 Nov 2026 wlan0 sometimes goes dead for about 10 minutes while wpa_supplicant still says `COMPLETED`, so dhcpcd logs nothing; PiAware's log shows "host is unreachable" and sdrpi's status page "garage_pi not reachable". `wifiwatch/wifiwatch.sh` (installed as `/usr/local/lib/wifiwatch/wifiwatch.sh`, run by `/etc/systemd/system/wifiwatch.service` as root) pings the default gateway every 30 s; after two failed checks it runs `wpa_cli reassociate`, after two more it takes wlan0 down and up (at most every 5 minutes) and turns power saving back off. It never reboots. See what it did with `grep wifiwatch /var/log/syslog`.
+
+Remove: `sudo systemctl disable --now wifiwatch`, delete the unit file and `/usr/local/lib/wifiwatch`, `sudo systemctl daemon-reload`.
+
+## Time sync
+
+`systemd-timesyncd`, not `ntpd`, since 7 Dec 2026. From 3 Dec, NTP replies sent back to source port 123 were dropped upstream (router or ISP), while replies to random ports still arrived. ntpd always uses port 123, so it stopped syncing and the status page showed "Clock not synchronized". timesyncd uses random ports, as on sdrpi and porch_pi. The `ntp` package stays installed (`piaware-release` depends on it) but is disabled, and `/etc/systemd/system/systemd-timesyncd.service.d/override-ntpd.conf` clears the `ConditionFileIsExecutable=!/usr/sbin/ntpd` that would otherwise stop timesyncd from starting. Check with `timedatectl timesync-status`. To undo: delete the drop-in, `sudo systemctl daemon-reload`, `sudo systemctl disable --now systemd-timesyncd`, `sudo systemctl enable --now ntp`.
 
 ## Site icon
 
@@ -46,9 +61,11 @@ Source is in `aircraft/`. Dashboard: http://piaware.local/aircraft/. Reads `/run
 
 Every visit list (Interesting aircraft, Full log, watch list, emergencies) has a "Seen before" column: `with_seen_before` counts earlier visits by the same hex, so it only reaches back the log's 30 days. Clicking the count runs the Full log search for that hex. Every visit list sorts by clicking a column header (`VISIT_COLUMNS` in `www/index.html`; a second click reverses it, blanks stay last); each list (`interesting`, `log`, `watch`, `emergency`) keeps its own sort in the browser's `localStorage` (`aircraft-sort`), and the note under it says the order. "Bank Of Utah Trustee" is a trust bank registered as owner of many US airliners (Endeavor Air's CRJ-900s among them), not one aircraft.
 
+`/aircraft/api/nearby?limit=16&ceiling=<ft>&also=<hex,callsign,reg>` is for the PyPortal in `../pyportal`, whose 2019 ESP32 driver takes about 4 s to read all of `aircraft.json`. It reads `aircraft.json` and `receiver.json` on each request (about 4 ms) and returns one JSON object per line: `{"now","total"}`, then the nearest `limit` planes (at most 50) with a position under 30 s old, at or below `ceiling` (0 for any), each with only the fields the PyPortal draws plus `km` and `bearing`, then any plane named in `also` that wasn't among them. Usually 1–2 KB. `limit=0` gives just the clock. Keep the field names: `pyportal/plane_display/planes.py` reads them as they are.
+
 `/aircraft/api/export?after=<last_seen>&after_id=<id>&limit=100` hands finished visits (unheard for `VISIT_GAP_SECONDS`) with their tracks to sdrpi's flight store, which keeps them long term on its SSD. It only reads the log.
 
-"In range now" counts aircraft heard in the last 60 seconds, to match SkyAware; "Heard in the last 30 min" counts live visits, which end after `VISIT_GAP_SECONDS`. The emergency box at the top turns red while an aircraft in range squawks 7500, 7600 or 7700, and otherwise lists emergency squawks from the last 30 days.
+"In range now" counts aircraft heard in the last 60 seconds, to match SkyAware; "Heard in the last 30 min" counts live visits, which end after `VISIT_GAP_SECONDS`. The emergency box at the top turns red while an aircraft in range squawks 7500, 7600 or 7700, and otherwise lists emergency squawks from the last 30 days. A code counts as an emergency (the `emergency` column, `emergencies_now`) only once held across two polls (`EMERGENCY_CONFIRM_SECONDS`, 15 s), because a single garbled reply can read as one: POE2514 flagged 7500 for under a minute on 14 Nov and landed normally on 6504. Only the latest squawk is kept, so the code before an emergency isn't known. `emergencies_now` entries also carry `position` ([lat, lon]) for sdrpi.
 
 | On the Pi | Purpose |
 |---|---|
@@ -87,3 +104,13 @@ Source is in `status/`, shared with `sdrpi/status/` (only `config.json`, the ser
 Shutting down from the page needs `garage_pi` typed. Test with `{"action":"test"}`, never a real action: rebooting interrupts PiAware.
 
 Remove: `sudo systemctl disable --now pistatus pistatus-power.path`, delete the three unit files, `/usr/local/lib/pistatus`, the lighttpd symlink and config, `/opt/pistatus` and `/var/lib/pistatus`, then `sudo systemctl daemon-reload` and `sudo systemctl reload lighttpd`. Remove the `alerts.js` script tag and Status link from the two pages.
+
+## PyPortal updates
+
+The PyPortal in `../pyportal` updates itself over Wi-Fi from files that its `tools/publish.py` copies to `/var/www/pyportal/` (owned by `pi`, so no sudo is needed). `pyportal/90-pyportal.conf` serves them at `http://192.168.1.121:8099/pyportal/` only: port 8099 alone, because remotegate reaches port 80 and the files include the house's position, and port 80 answers 404 there. Nothing else is installed for it.
+
+Remove: delete `/etc/lighttpd/conf-enabled/90-pyportal.conf` and `/etc/lighttpd/conf-available/90-pyportal.conf`, then `sudo systemctl reload lighttpd`, then delete `/var/www/pyportal`.
+
+## Bathroom scale
+
+The Renpho scale scripts, tested from this Pi, live in `../renpho_scale`.

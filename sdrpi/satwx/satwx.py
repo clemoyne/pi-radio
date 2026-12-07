@@ -152,7 +152,7 @@ def radio_state():
         return None  # scanner not running; the radio is free
     if h.get("listening"):
         return "someone was listening on the scanner"
-    if h.get("recording") and not h["recording"].startswith("Collecting"):  # a collection picks up again afterwards
+    if h.get("recording") and not h["recording"].startswith(("Collecting", "Ship tracking", "Signal hunt")):  # these pick up again afterwards
         return "the scanner was busy: " + h["recording"]
     return None
 

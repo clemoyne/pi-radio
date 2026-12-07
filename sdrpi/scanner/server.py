@@ -38,16 +38,64 @@ ACARS_PAGE_LIMIT = 300
 # VDL Mode 2 carries most airline datalink now; dumpvdl2 (github.com/szpajder/dumpvdl2, uses the same libacars) decodes it.
 # ACARS mode runs it instead of acarsdec when acars_vdl2 is set, and its messages go in the same table.
 DUMPVDL2 = DATA / "decoders" / "bin" / "dumpvdl2"
+# AIS scan: AIS-catcher (github.com/jvde-github/AIS-catcher, built from source) decodes ships on 161.975 and 162.025 MHz.
+# A scan's end time is kept in AIS_DIR/job.json so it carries on after a restart or reboot.
+AIS_CATCHER = DATA / "decoders" / "bin" / "AIS-catcher"
+AIS_DIR = DATA / "ais"
+AIS_GAINS = ["-gf", "LNA", "32", "VGA", "30", "PREAMP", "off"]  # the scanner's "high" gains
+AIS_MAX_HOURS = 48
+AIS_RETRY_S = 30
+AIS_MAX_FAILURES = 10  # in a row, each within a minute of starting
+HOME_FILE = Path("/mnt/data/flights/app/local.json")
+# Ship tracking (the scanner page's "Track ships" box): a short AIS window every ais_period_s while the radio is idle.
+# Both lengths are settings on the Ships page; with no window length set it comes from AIS_DIR/window.json, worked out
+# from a long scan (ais_window_analysis), else the default.
+AIS_PERIOD_S = 900
+AIS_WINDOW_DEFAULT_S = 180
+AIS_STARTUP_S = 10  # AIS-catcher's time to open the HackRF and settle
+AIS_POSITION_TYPES = {1, 2, 3, 18, 19, 27}
+AIS_STATIC_TYPES = {5, 24}
 VDL2_FREQS = ["136.650", "136.700", "136.725", "136.775", "136.800", "136.825", "136.875", "136.975"]
 VDL2_CENTER = 136_900_000  # sits between channels so the HackRF's DC spike misses them
 VDL2_OVERSAMPLE = 20  # dumpvdl2 samples at 105 kS/s times this: 2.1 MS/s, inside the HackRF's range
 VDL2_GAINS = "LNA=32,VGA=24,AMP=0"
 SETTINGS_PATH = DATA / "settings.json"
-DEFAULT_SETTINGS = {"goaround_interrupts_acars": True, "emergency_starts_acars": True, "acars_vdl2": False}
+DEFAULT_SETTINGS = {"goaround_interrupts_acars": True, "emergency_starts_acars": True, "emergency_records_approach": True,
+                    "acars_vdl2": False, "ais_periodic": False}
+# Number settings, each with its allowed range; None means "not set". hunt_budget is Signal hunt's API budget, $ a month.
+# hunt_every_s and hunt_every_until: a fixed Signal hunt schedule (a session every so many seconds until a time),
+# sharing out what's left of the month's budget; 0 means the usual pacing.
+NUMBER_SETTINGS = {"ais_window_s": (30, 600), "ais_period_s": (300, 7200), "hunt_budget": (0, 100),
+                   "hunt_every_s": (0, 86400), "hunt_every_until": (0, 4_102_444_800)}
+NUMBER_DEFAULTS = {"ais_window_s": None, "ais_period_s": AIS_PERIOD_S, "hunt_budget": 5, "hunt_every_s": 0, "hunt_every_until": 0}
+# The scanner page's radio mode switch (settings "radio_mode"). Scanner: the band monitor, listening, auto-recording,
+# collections and ship tracking. ACARS: ACARS mode until the mode changes. Signal hunt: hunt/hunt.py has the radio.
+# Off: nothing uses the HackRF, not even go-arounds or emergencies. Go-arounds and emergencies take the radio from
+# ACARS mode and Signal hunt for their recording, which then carry on.
+RADIO_MODES = {"scanner": "Scanner", "acars": "ACARS", "hunt": "Signal hunt", "off": "Off"}
+ACARS_MODE_S = 12 * 3600  # ACARS mode started by the mode switch runs this far ahead, and is extended as it goes
+MODE_RETRY_S = 60  # the mode's job is started again at most this often if it keeps ending
+# Signal hunt (hunt/hunt.py, run in its own venv, which has the anthropic package)
+HUNT_DIR = DATA / "hunt"
+HUNT_PYTHON = HUNT_DIR / "venv" / "bin" / "python"
+HUNT_APP = HUNT_DIR / "app" / "hunt.py"
+HUNT_DB = HUNT_DIR / "hunt.db"
+HUNT_IMAGE = re.compile(r"^c[0-9]+[-.0-9]*\.png$")
+
+
+def settings_update(settings, body):
+    """Applies a settings body: booleans for DEFAULT_SETTINGS, whole seconds within range for NUMBER_SETTINGS."""
+    settings.update({k: bool(v) for k, v in body.items() if k in DEFAULT_SETTINGS})
+    for k, (low, high) in NUMBER_SETTINGS.items():
+        v = body.get(k)
+        if isinstance(v, (int, float)) and not isinstance(v, bool) and v == v:
+            settings[k] = int(min(high, max(low, v)))
 # Emergency squawks come from garage_pi's aircraft log, which lists aircraft squawking 7500/7600/7700 in range now
 EMERGENCY_URL = os.environ.get("SCANNER_EMERGENCY_URL", "http://piaware.local/aircraft/data/data.json")
 EMERGENCY_POLL_S = 60  # the log rewrites that file once a minute
 EMERGENCY_HOLD_S = 600  # ACARS mode keeps going this long after the last emergency squawk is seen
+EMERGENCY_ACARS_FIRST_S = 60  # ACARS mode this long first, in case the crew reports by datalink
+EMERGENCY_WINDOW_S = int(os.environ.get("SCANNER_EMERGENCY_SECONDS", 900))  # then a recording of the approach channel
 ACARS_SUBLABELS = {"DF": "from the flight data acquisition unit (engine and performance monitoring)",
                    "M1": "from the flight management computer"}
 # Lookups shared with the Flights dashboard, used to put names and distances in ACARS summaries
@@ -84,6 +132,8 @@ FLIGHTS_API = "http://127.0.0.1:8094"  # flightstore
 CARS_PAGE = Path("/mnt/data/cars/app/www/index.html")
 WEATHER_PAGE = Path("/mnt/data/cars/app/www/weather.html")
 CARS_API = "http://127.0.0.1:8095"  # carstore, fed by porch_pi
+SCALE_API = "http://127.0.0.1:8091"  # scalestore (../renpho_scale), fed by the ESP32 by the bathroom scale
+HYDRO_API = "http://127.0.0.1:8099"  # hydrostore (../hydro), fed by Green Button electricity files
 
 CHANNELS = json.loads((HERE / "channels.json").read_text())
 BY_ID = {c["id"]: c for c in CHANNELS}
@@ -186,6 +236,9 @@ TRIM_GAP_S = 0.4
 # Pearson has two departure frequencies; the one heard most recently is used. Billy Bishop has none listed, so Tower.
 AIRPORT_CHANNELS = {"CYYZ": ("127.5750a", "128.8000a"), "CYTZ": ("133.4000a",)}
 AIRPORT_NAMES = {"CYYZ": "Pearson", "CYTZ": "Billy Bishop"}
+# Where an aircraft squawking an emergency is likely to be talking: Billy Bishop's terminal frequency if that's where
+# it's going, otherwise Pearson Arrival (the one heard most recently), since that's where emergencies divert to
+APPROACH_CHANNELS = {"CYYZ": ("124.4750a", "125.4000a", "132.8000a", "134.1750a"), "CYTZ": ("133.4000a",)}
 CONTINUOUS_MIN_FREE_BYTES = 2_000_000_000
 MIN_RECORD_S = 0.5
 MAX_EMPTY_COOLDOWN_S = 600
@@ -455,6 +508,20 @@ def describe_decoder(text, current):
     return current
 
 
+LISTENER_RESETS = 2  # HackRF resets a Listener tries when hackrf_transfer delivers nothing at all
+
+
+def reset_hackrf_sync():
+    """Blocking HackRF reset for threads; see Radio.reset_hackrf."""
+    try:
+        code = subprocess.run(["hackrf_spiflash", "-R"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                              timeout=15).returncode
+    except subprocess.TimeoutExpired:
+        code = "timeout"
+    print(time.strftime("%F %T"), "hackrf reset, exit", code, flush=True)
+    time.sleep(4)
+
+
 class Listener(threading.Thread):
     """Runs hackrf_transfer and the demodulator; frames go to an asyncio queue."""
 
@@ -489,11 +556,24 @@ class Listener(threading.Thread):
         self.proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, bufsize=0)
         raw_len = HOP * 2
         pending, frames, buffered, open_until, last_spec = bytearray(), 0, [], 0.0, 0.0
+        received, resets = False, 0
         try:
             while not self.stopped.is_set():
                 chunk = self.proc.stdout.read(raw_len)
                 if not chunk:
-                    break
+                    # A HackRF left stuck (by a failed hackrf_sweep, for one) answers USB requests but sends nothing,
+                    # and hackrf_transfer gives up after a second. Reset it and try again rather than lose a go-around.
+                    if received or resets >= LISTENER_RESETS or self.stopped.is_set():
+                        break
+                    resets += 1
+                    self.proc.wait()
+                    print(time.strftime("%F %T"), "hackrf_transfer got no data; resetting the HackRF", flush=True)
+                    reset_hackrf_sync()
+                    if self.stopped.is_set():
+                        break
+                    self.proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, bufsize=0)
+                    continue
+                received = True
                 pending += chunk
                 while len(pending) >= raw_len:
                     block = np.frombuffer(bytes(pending[:raw_len]), dtype=np.int8).astype(np.float32) / 128
@@ -712,6 +792,9 @@ class ClipStore:
         self.persist()
 
 
+TRIMMED_KINDS = ("goaround", "emergency")  # recorded with the squelch open, so the static is cut out afterwards
+
+
 class ContinuousJob:
     """Records one channel straight to disk, independent of any open page."""
 
@@ -767,7 +850,7 @@ class ContinuousJob:
                 for audio in kept:
                     await loop.run_in_executor(None, self.writer.writeframes, audio.tobytes())
                     self.bytes += audio.size * 2
-                    if self.kind == "goaround":
+                    if self.kind in TRIMMED_KINDS:
                         self.snrs.append((snr, audio.size))
                 if self.bytes >= CONTINUOUS_LIMIT_BYTES:
                     await self.finish("capped")
@@ -805,7 +888,7 @@ class ContinuousJob:
         if self.bytes:
             self.entry["stopped"] = reason
             self.sync()
-            if self.kind == "goaround":
+            if self.kind in TRIMMED_KINDS:
                 try:
                     await loop.run_in_executor(None, radio.clips.trim, self.entry, block_snrs(self.snrs))
                     radio.clips.persist()
@@ -822,7 +905,7 @@ class ContinuousJob:
             "disk": f"Continuous recording of {title} stopped because the SSD is nearly full. It is saved in Recordings.",
             "error": f"Continuous recording of {title} stopped early because the HackRF stopped streaming. What was captured is saved in Recordings.",
         }
-        if self.kind == "goaround":
+        if self.kind in TRIMMED_KINDS:
             messages["error"] = f"{title}: recording stopped early because the HackRF stopped streaming."
             message = messages.get(reason, f"{title}: {self.entry['seconds']:.0f} seconds of radio traffic saved in Recordings."
                                    if self.entry.get("full") else f"{title}: {self.bytes / (2 * AUDIO_RATE):.0f} seconds saved in Recordings.")
@@ -986,6 +1069,474 @@ class AcarsJob:
         print(time.strftime("%F %T"), "acars mode ended", reason, self.count, "messages", list(self.errors)[-2:] if reason == "error" else "", flush=True)
         if reason == "error":
             radio.notice = "ACARS mode stopped early: the decoder exited. " + (self.errors[-1] if self.errors else "")
+        if resume:
+            await asyncio.sleep(MONITOR_RESTART_S)
+            await radio.start_monitor()
+
+
+AIS_DB = AIS_DIR / "ais.db"
+AIS_MAX_BYTES = 2 * 10**9  # oldest messages and positions go past this; ships and sessions are kept
+AIS_SIZE_CHECK_EVERY = 1000
+AIS_PRUNE_ROWS = 20000
+AIS_DROP_FIELDS = {"class", "device", "version", "driver", "hardware", "scaled", "year", "month", "day", "hour", "minute",
+                   "second", "nmea", "_t"}
+
+
+def ais_db():
+    """messages: every decoded message (the NMEA sentence and AIS-catcher's decoding); positions: every position report;
+    ships: one row per MMSI with what it last said about itself and where it was; sessions: when the radio listened
+    (long scans and ship tracking windows), so a gap in a track can be told from a gap in listening."""
+    AIS_DIR.mkdir(parents=True, exist_ok=True)
+    db = sqlite3.connect(str(AIS_DB), timeout=10)
+    db.executescript("""
+        PRAGMA journal_mode = WAL;
+        CREATE TABLE IF NOT EXISTS messages (
+            id INTEGER PRIMARY KEY, t REAL NOT NULL, mmsi INTEGER NOT NULL, type INTEGER, channel TEXT, signal REAL,
+            ppm REAL, nmea TEXT, decoded TEXT);
+        CREATE INDEX IF NOT EXISTS messages_t ON messages (t);
+        CREATE INDEX IF NOT EXISTS messages_mmsi_t ON messages (mmsi, t);
+        CREATE TABLE IF NOT EXISTS positions (
+            mmsi INTEGER NOT NULL, t REAL NOT NULL, lat REAL NOT NULL, lon REAL NOT NULL, speed REAL, course REAL,
+            heading INTEGER, status TEXT);
+        CREATE INDEX IF NOT EXISTS positions_t ON positions (t);
+        CREATE INDEX IF NOT EXISTS positions_mmsi_t ON positions (mmsi, t);
+        CREATE TABLE IF NOT EXISTS ships (
+            mmsi INTEGER PRIMARY KEY, kind TEXT, flag TEXT, name TEXT, callsign TEXT, imo INTEGER, shiptype INTEGER,
+            type TEXT, length REAL, beam REAL, draught REAL, destination TEXT, first REAL, last REAL,
+            messages INTEGER NOT NULL DEFAULT 0, best_db REAL, t REAL, lat REAL, lon REAL, speed REAL, course REAL,
+            heading INTEGER, status TEXT);
+        CREATE TABLE IF NOT EXISTS sessions (
+            started REAL PRIMARY KEY, kind TEXT NOT NULL, until REAL, ended REAL, reason TEXT,
+            messages INTEGER NOT NULL DEFAULT 0, ships INTEGER NOT NULL DEFAULT 0);
+    """)
+    return db
+
+
+def ais_fields(m):
+    """What one message says about the ship (static) and where it is (position, or None)."""
+    static = {}
+    for src, dst in AIS_STATIC:
+        v = m.get(src)
+        if isinstance(v, str):
+            v = v.strip("@ ")
+        if v not in (None, "", 0):
+            static[dst] = v
+    if all(isinstance(m.get(k), (int, float)) for k in ("to_bow", "to_stern")) and m["to_bow"] + m["to_stern"]:
+        static["length"] = m["to_bow"] + m["to_stern"]
+        if all(isinstance(m.get(k), (int, float)) for k in ("to_port", "to_starboard")):
+            static["beam"] = m["to_port"] + m["to_starboard"]
+    lat, lon = m.get("lat"), m.get("lon")
+    if not (isinstance(lat, (int, float)) and isinstance(lon, (int, float)) and abs(lat) <= 90 and abs(lon) <= 180):
+        return static, None
+    pos = {"lat": round(lat, 5), "lon": round(lon, 5),
+           "speed": m["speed"] if isinstance(m.get("speed"), (int, float)) and m["speed"] < 102.3 else None,
+           "course": m["course"] if isinstance(m.get("course"), (int, float)) and m["course"] < 360 else None,
+           "heading": m["heading"] if isinstance(m.get("heading"), int) and m["heading"] < 360 else None,
+           "status": m.get("status_text") or None}
+    return static, pos
+
+
+def ais_store(db, m, t):
+    """Files one decoded message: the message itself, its position if it has one, and the ship's row."""
+    mmsi = m.get("mmsi")
+    if not isinstance(mmsi, int):
+        return False
+    signal = m.get("signalpower") if isinstance(m.get("signalpower"), (int, float)) else None
+    nmea = m.get("nmea")
+    decoded = {k: v for k, v in m.items() if k not in AIS_DROP_FIELDS}
+    db.execute("INSERT INTO messages (t, mmsi, type, channel, signal, ppm, nmea, decoded) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+               (t, mmsi, m.get("type"), m.get("channel"), signal, m.get("ppm") if isinstance(m.get("ppm"), (int, float)) else None,
+                "\n".join(nmea) if isinstance(nmea, list) else nmea, json.dumps(decoded)))
+    kind, mid = ais_kind(mmsi)
+    db.execute("INSERT OR IGNORE INTO ships (mmsi, kind, flag, first, last) VALUES (?, ?, ?, ?, ?)",
+               (mmsi, kind, AIS_MIDS.get(mid), t, t))
+    static, pos = ais_fields(m)
+    sets, args = ["messages = messages + 1", "last = MAX(last, ?)"], [t]
+    if signal is not None:
+        sets.append("best_db = MAX(COALESCE(best_db, -999), ?)")
+        args.append(round(signal, 1))
+    for k, v in static.items():
+        sets.append(f"{k} = ?")
+        args.append(v)
+    if pos:
+        db.execute("INSERT INTO positions (mmsi, t, lat, lon, speed, course, heading, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                   (mmsi, t, pos["lat"], pos["lon"], pos["speed"], pos["course"], pos["heading"], pos["status"]))
+        sets.append("t = ?, lat = ?, lon = ?, speed = ?, course = ?, heading = ?, status = COALESCE(?, status)")
+        args += [t, pos["lat"], pos["lon"], pos["speed"], pos["course"], pos["heading"], pos["status"]]
+    db.execute(f"UPDATE ships SET {', '.join(sets)} WHERE mmsi = ?", args + [mmsi])
+    return True
+
+
+def ais_prune(db):
+    def size():
+        return sum(p.stat().st_size for p in (AIS_DB, Path(str(AIS_DB) + "-wal")) if p.exists())
+    while size() > AIS_MAX_BYTES:
+        row = db.execute("SELECT t FROM messages ORDER BY id LIMIT 1 OFFSET ?", (AIS_PRUNE_ROWS,)).fetchone()
+        if not row:
+            break
+        db.execute("DELETE FROM messages WHERE t < ?", row)
+        db.execute("DELETE FROM positions WHERE t < ?", row)
+        db.commit()
+        db.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        print(time.strftime("%F %T"), "ais: deleted messages and positions before", time.strftime("%F %T", time.localtime(row[0])),
+              "to stay under the size cap", flush=True)
+
+
+def ais_import_jsonl():
+    """Moves the first scan's messages.jsonl (written before the database existed) into ais.db, once."""
+    log = AIS_DIR / "messages.jsonl"
+    if not log.exists():
+        return
+    db, n = ais_db(), 0
+    with open(log) as f:
+        for line in f:
+            try:
+                m = json.loads(line)
+            except ValueError:
+                continue
+            if isinstance(m, dict) and isinstance(m.get("_t"), (int, float)):
+                n += ais_store(db, m, m["_t"])
+    db.commit()
+    db.close()
+    log.rename(log.with_name("messages.jsonl.imported"))
+    print(time.strftime("%F %T"), "ais: imported", n, "messages from messages.jsonl into", AIS_DB, flush=True)
+
+
+class AisJob:
+    """AIS scan: runs AIS-catcher on the HackRF until a set time, keeps every message in ais.db and, for a long scan,
+    a per-ship tally in summary.json and summary.txt. Restarts the decoder if it exits early."""
+    kind = "ais"
+
+    def __init__(self, radio, until, started=None, periodic=False):
+        self.radio, self.until, self.periodic = radio, until, periodic
+        self.started = started or time.time()
+        self.title = "Ship tracking" if periodic else "AIS scan"
+        self.channel = {"id": "ais", "mhz": 161.975, "name": "AIS"}
+        self.proc, self.task, self.drain_task, self.finished = None, None, None, False
+        self.subscribers = set()
+        self.errors = collections.deque(maxlen=6)
+        self.restarts = 0
+        self.count, self.ships = 0, {}
+        try:
+            self.home = tuple(json.loads(HOME_FILE.read_text())["home"])
+        except (OSError, ValueError, KeyError, TypeError):
+            self.home = None
+        self.db = ais_db()
+        if not periodic:  # a resumed scan picks up its own earlier messages
+            for t, decoded in self.db.execute("SELECT t, decoded FROM messages WHERE t >= ? ORDER BY t", (self.started,)):
+                try:
+                    self.tally(dict(json.loads(decoded), _t=t))
+                except (ValueError, TypeError):
+                    pass
+
+    def start(self):
+        if not self.periodic:  # a tracking window isn't resumed after a restart; the next one comes along anyway
+            (AIS_DIR / "job.json").write_text(json.dumps({"until": self.until, "started": self.started}))
+        self.db.execute("INSERT OR IGNORE INTO sessions (started, kind, until) VALUES (?, ?, ?)",
+                        (self.started, "tracking" if self.periodic else "scan", self.until))
+        self.db.commit()
+        self.task = asyncio.create_task(self.run())
+
+    def save_session(self, reason=None):
+        self.db.execute("UPDATE sessions SET until = ?, messages = ?, ships = ?" + (", ended = ?, reason = ?" if reason else "")
+                        + " WHERE started = ?", (self.until, self.count, len(self.ships), *((time.time(), reason) if reason else ()), self.started))
+        self.db.commit()
+
+    def info(self):
+        return {"kind": "ais", "title": self.title, "periodic": self.periodic, "id": "ais", "name": "AIS", "mhz": 161.975,
+                "messages": self.count, "ships": len(self.ships), "ends_in": max(0, round(self.until - time.time())),
+                "seconds": 0, "bytes": 0, "limit": 0}
+
+    def km(self, lat, lon):
+        return distance_km(self.home, lat, lon) if self.home else None
+
+    def tally(self, m):
+        mmsi = m.get("mmsi")
+        if not mmsi:
+            return
+        self.count += 1
+        t = m.get("_t", time.time())
+        s = self.ships.setdefault(str(mmsi), {"mmsi": mmsi, "messages": 0, "first": t, "last": t})
+        s["messages"] += 1
+        s["last"] = t
+        for src, dst in (("shipname", "name"), ("callsign", "callsign"), ("shiptype_text", "type"),
+                         ("destination", "destination")):
+            v = m.get(src)
+            if isinstance(v, str) and v.strip("@ "):
+                s[dst] = v.strip("@ ")
+        if m.get("shiptype") and "type" not in s:
+            s["type"] = f'type {m["shiptype"]}'
+        if isinstance(mmsi, int) and mmsi < 10_000_000:  # 00MIDxxxx
+            s["type"] = "shore station"
+        elif isinstance(mmsi, int) and 990_000_000 <= mmsi < 1_000_000_000:
+            s["type"] = "navigation aid"
+        level = m.get("signalpower")
+        if isinstance(level, (int, float)):
+            s["best_db"] = max(s.get("best_db", -999), round(level, 1))
+        lat, lon = m.get("lat"), m.get("lon")
+        if isinstance(lat, (int, float)) and isinstance(lon, (int, float)) and abs(lat) <= 90 and abs(lon) <= 180:
+            s["lat"], s["lon"] = round(lat, 4), round(lon, 4)
+            d = self.km(lat, lon)
+            if d is not None and d < 500:  # farther is a bad position
+                s["km"] = round(d, 1)
+                s["max_km"] = max(s.get("max_km", 0), round(d, 1))
+
+    def write_summary(self, reason=None):
+        ships = sorted(self.ships.values(), key=lambda s: -s["messages"])
+        now = time.time()
+        summary = {"started": self.started, "until": self.until, "updated": now, "finished": reason,
+                   "messages": self.count, "ships": ships, "decoder_restarts": self.restarts,
+                   "errors": list(self.errors)[-3:]}
+        tmp = AIS_DIR / "summary.tmp"
+        tmp.write_text(json.dumps(summary, indent=1))
+        tmp.replace(AIS_DIR / "summary.json")
+        fmt = lambda t: time.strftime("%a %d %b %H:%M", time.localtime(t))
+        lines = [f"AIS scan {fmt(self.started)} to {fmt(min(now, self.until))}" + (f" ({reason})" if reason else " (running)"),
+                 f"{self.count} messages from {len(ships)} ships; the decoder restarted {self.restarts} times", ""]
+        for s in ships:
+            where = f'{s["max_km"]} km away at most' if "max_km" in s else "no position"
+            lines.append(f'{s["mmsi"]:>10}  {s.get("name", "?"):<22} {s.get("type", ""):<24} {s["messages"]:>6} msgs  '
+                         f'{where}  last {fmt(s["last"])}')
+        if self.errors and not ships:
+            lines += ["", "Decoder's last words:", *self.errors]
+        (AIS_DIR / "summary.txt").write_text("\n".join(lines) + "\n")
+        return lines
+
+    async def drain(self):
+        while True:
+            line = await self.proc.stderr.readline()
+            if not line:
+                return
+            self.errors.append(line.decode(errors="replace").strip())
+
+    async def run(self):
+        cmd = [str(AIS_CATCHER), "-d:0", *AIS_GAINS, "-o", "5", "-M", "D"]
+        failures, last_summary = 0, 0
+        try:
+            print(time.strftime("%F %T"), self.title, "started until", time.strftime("%F %T", time.localtime(self.until)), flush=True)
+            while time.time() < self.until:
+                began = time.time()
+                self.proc = await asyncio.create_subprocess_exec(*cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+                self.drain_task = asyncio.create_task(self.drain())
+                while True:
+                    remaining = self.until - time.time()
+                    if remaining <= 0:
+                        break
+                    if not self.periodic and time.time() - last_summary > 600:
+                        self.write_summary()
+                        self.save_session()
+                        last_summary = time.time()
+                    try:
+                        line = await asyncio.wait_for(self.proc.stdout.readline(), timeout=min(remaining, 5))
+                    except asyncio.TimeoutError:
+                        continue
+                    if not line:
+                        break
+                    try:
+                        m = json.loads(line)
+                    except ValueError:
+                        continue
+                    if not isinstance(m, dict):
+                        continue
+                    m["_t"] = time.time()
+                    if ais_store(self.db, m, m["_t"]):
+                        self.db.commit()
+                        self.tally(m)
+                        if self.count % AIS_SIZE_CHECK_EVERY == 0:
+                            ais_prune(self.db)
+                if time.time() >= self.until:
+                    break
+                await self.stop_proc()
+                failures = failures + 1 if time.time() - began < 60 else 1
+                self.restarts += 1
+                print(time.strftime("%F %T"), "AIS-catcher exited; trying again in", AIS_RETRY_S, "s",
+                      list(self.errors)[-2:], flush=True)
+                if failures >= AIS_MAX_FAILURES:
+                    await self.finish("error")
+                    return
+                await asyncio.sleep(AIS_RETRY_S)
+            await self.finish("finished")
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            traceback.print_exc()
+            await self.finish("error")
+
+    async def stop_proc(self):
+        if self.drain_task:
+            self.drain_task.cancel()
+        if self.proc and self.proc.returncode is None:
+            self.proc.terminate()
+            try:
+                await asyncio.wait_for(self.proc.wait(), timeout=5)
+            except asyncio.TimeoutError:
+                self.proc.kill()
+                await self.proc.wait()
+
+    async def finish(self, reason, resume=True):
+        if self.finished:
+            return
+        self.finished = True
+        if self.task and self.task is not asyncio.current_task():
+            self.task.cancel()
+        await self.stop_proc()
+        radio = self.radio
+        radio.job, radio.listening = None, None
+        try:
+            self.save_session(None if reason == "shutdown" and not self.periodic else reason)  # a scan resumes; a window doesn't
+        except sqlite3.Error:
+            traceback.print_exc()
+        self.db.close()
+        if self.periodic:
+            print(time.strftime("%F %T"), "ship tracking window ended", reason, self.count, "messages from",
+                  len(self.ships), "transmitters", flush=True)
+            if resume:
+                await asyncio.sleep(MONITOR_RESTART_S)
+                await radio.start_monitor()
+            return
+        if reason == "shutdown":  # the scanner is stopping; job.json stays so the scan resumes when it starts again
+            self.write_summary()
+            return
+        (AIS_DIR / "job.json").unlink(missing_ok=True)
+        lines = self.write_summary(reason)
+        if time.time() - self.started >= 6 * 3600:  # long enough to say how long ship tracking should listen
+            try:
+                lines += ais_window_analysis(self.started, time.time())
+                (AIS_DIR / "summary.txt").write_text("\n".join(lines) + "\n")
+            except Exception:
+                traceback.print_exc()
+        print(time.strftime("%F %T"), "AIS scan ended", reason, self.count, "messages from", len(self.ships), "ships", flush=True)
+        word = {"finished": "finished", "stopped": "was stopped", "error": "stopped early: the decoder kept failing"}.get(reason, reason)
+        radio.notice = f"The AIS scan {word}. {lines[1]}. Details in {AIS_DIR}/summary.txt."
+        (AIS_DIR / "notice.txt").write_text("\n".join(lines[:2] + [f"Full list: {AIS_DIR}/summary.txt"]) + "\n")
+        if resume:
+            await asyncio.sleep(MONITOR_RESTART_S)
+            await radio.start_monitor()
+
+
+def distance_km(home, lat, lon):
+    la1, lo1, la2, lo2 = map(math.radians, (home[0], home[1], lat, lon))
+    a = math.sin((la2 - la1) / 2) ** 2 + math.cos(la1) * math.cos(la2) * math.sin((lo2 - lo1) / 2) ** 2
+    return 6371 * 2 * math.asin(math.sqrt(min(1, a)))
+
+
+def ais_window_analysis(start, end):
+    """How long a ship tracking window must listen to hear each ship in range. For every ship visit (its position
+    reports with no gap over 20 minutes), a window opening at any moment of the visit waits until its next decoded
+    position; the window is the 90th percentile of that wait plus AIS-catcher's start-up, rounded up to 30 s (60-600 s).
+    Writes AIS_DIR/window.json and returns lines for the summary."""
+    pos, static = collections.defaultdict(list), collections.defaultdict(list)
+    db = ais_db()
+    try:
+        rows = db.execute("SELECT t, mmsi, type FROM messages WHERE t BETWEEN ? AND ?", (start, end)).fetchall()
+    finally:
+        db.close()
+    for t, mmsi, kind in rows:
+        if ais_kind(mmsi)[0] != "ship":
+            continue
+        if kind in AIS_POSITION_TYPES:
+            pos[mmsi].append(t)
+        elif kind in AIS_STATIC_TYPES:
+            static[mmsi].append(t)
+    waits, name_waits, visits, named = [], [], 0, 0
+    for mmsi, times in pos.items():
+        times.sort()
+        names = sorted(static.get(mmsi, []))
+        visit = [times[0]]
+        for t in times[1:] + [math.inf]:
+            if t - visit[-1] <= 1200:
+                visit.append(t)
+                continue
+            if len(visit) >= 3:
+                visits += 1
+                a, b = visit[0], visit[-1]
+                named += any(a - 600 <= n <= b + 600 for n in names)
+                for s0 in np.arange(a, b, 5.0):
+                    waits.append(visit[int(np.searchsorted(visit, s0))] - s0)
+                    later = [n for n in names if n >= s0]
+                    name_waits.append(later[0] - s0 if later and later[0] <= b + 600 else math.inf)
+            visit = [t]
+    lines = ["", "Ship tracking window (from this scan):"]
+    if not waits:
+        lines.append(f"no ship was heard long enough to work it out; keeping {AIS_WINDOW_DEFAULT_S} s")
+        return lines
+    p50, p90 = np.percentile(waits, 50), np.percentile(waits, 90)
+    seconds = int(min(600, max(60, math.ceil((p90 + AIS_STARTUP_S) / 30) * 30)))
+    finite = [w for w in name_waits if math.isfinite(w)]
+    name_p90 = sorted(name_waits)[int(0.9 * (len(name_waits) - 1))] if name_waits else math.inf  # may be inf
+    result = {"seconds": seconds, "from": start, "to": end, "visits": visits, "ships": len(pos),
+              "wait_p50_s": round(float(p50)), "wait_p90_s": round(float(p90)),
+              "name_wait_p50_s": round(float(np.percentile(finite, 50))) if finite else None,
+              "visits_with_name": named, "worked_out": time.time()}
+    (AIS_DIR / "window.json").write_text(json.dumps(result, indent=1))
+    lines += [f"{visits} ship visits ({len(pos)} ships). From a random moment, the next decoded position came within "
+              f"{p50:.0f} s half the time and {p90:.0f} s 90% of the time, so each window listens {seconds} s "
+              f"({seconds / AIS_PERIOD_S:.0%} of the radio's time).",
+              f"Names: {named} of {visits} visits sent one we decoded" + (
+                  f"; from a random moment it took {result['name_wait_p50_s']} s or more half the time" if finite else "")
+              + (", so a window rarely catches a new ship's name; longer scans fill names in." if not math.isfinite(name_p90) or name_p90 > seconds else ".")]
+    return lines
+
+
+def ais_pending():
+    """The AIS scan to carry on with after a restart, as (until, started), or None."""
+    try:
+        state = json.loads((AIS_DIR / "job.json").read_text())
+        return float(state["until"]), float(state["started"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+class HuntJob:
+    """Signal hunt: runs hunt/hunt.py, which owns the HackRF (a background sweep, and every few days a session with
+    Claude) until the mode changes or something else needs the radio. It reads its budget from settings.json."""
+    kind = "hunt"
+    title = "Signal hunt"
+
+    def __init__(self, radio):
+        self.radio = radio
+        self.channel = {"id": "hunt", "mhz": 0.0, "name": self.title}
+        self.proc, self.task, self.finished = None, None, False
+        self.subscribers = set()
+
+    def start(self):
+        self.task = asyncio.create_task(self.run())
+
+    def info(self):
+        return {"kind": "hunt", "title": self.title, "id": "hunt", "name": self.title, "mhz": 0.0, "seconds": 0,
+                "bytes": 0, "limit": 0, "ends_in": None}
+
+    async def run(self):
+        cmd = [str(HUNT_PYTHON), "-u", str(HUNT_APP), "run", "--budget", str(self.radio.settings["hunt_budget"])]
+        try:
+            self.proc = await asyncio.create_subprocess_exec(*cmd, cwd=str(HUNT_DIR))  # its output goes to the scanner log
+            print(time.strftime("%F %T"), "signal hunt started", flush=True)
+            code = await self.proc.wait()
+            print(time.strftime("%F %T"), "signal hunt exited", code, flush=True)
+            await self.finish("error")
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            traceback.print_exc()
+            await self.finish("error")
+
+    async def finish(self, reason, resume=True):
+        if self.finished:
+            return
+        self.finished = True
+        if self.task and self.task is not asyncio.current_task():
+            self.task.cancel()
+        if self.proc and self.proc.returncode is None:
+            self.proc.terminate()  # hunt.py stops its sweep or session and saves the survey
+            try:
+                await asyncio.wait_for(self.proc.wait(), timeout=15)
+            except asyncio.TimeoutError:
+                self.proc.kill()
+                await self.proc.wait()
+        radio = self.radio
+        if radio.job is self:
+            radio.job, radio.listening = None, None
+        print(time.strftime("%F %T"), "signal hunt ended:", reason, flush=True)
         if resume:
             await asyncio.sleep(MONITOR_RESTART_S)
             await radio.start_monitor()
@@ -1209,15 +1760,23 @@ class Radio:
         self.generation = 0
         self.lock = asyncio.Lock()
         self.cancel_listener = None
-        self.settings = dict(DEFAULT_SETTINGS)
+        self.settings = {**DEFAULT_SETTINGS, **NUMBER_DEFAULTS, "radio_mode": "scanner"}
         try:
-            self.settings.update({k: bool(v) for k, v in json.loads(SETTINGS_PATH.read_text()).items() if k in DEFAULT_SETTINGS})
+            saved = json.loads(SETTINGS_PATH.read_text())
+            if isinstance(saved, dict):
+                settings_update(self.settings, saved)
+                if saved.get("radio_mode") in RADIO_MODES:
+                    self.settings["radio_mode"] = saved["radio_mode"]
         except (OSError, ValueError):
             pass
+        self.mode_task = None
+        self.mode_retry_at = 0.0
         self.resume_acars = None  # (until, reason) of ACARS mode paused by a go-around
         self.emergency_task = None
         self.emergencies = []  # what garage_pi last reported squawking in range
         self.emergency_declined = False  # the user stopped emergency ACARS mode; stays off until the emergencies end
+        self.emergency_recorded = set()  # (hex, squawk) whose approach channel has been recorded while it lasts
+        self.emergency_sequence = None  # (key, task) of the ACARS minute and approach recording under way
         self.saver = None
         try:
             # {start, until, plan: [{group, from, to}], groups: {name: {seconds, conversations}}}
@@ -1226,6 +1785,15 @@ class Radio:
             self.collect = None
         self.collect_task = None
         self.collect_pause_until = 0.0  # after the HackRF fails during a collection, wait before trying again
+
+    @property
+    def radio_mode(self):
+        return self.settings["radio_mode"]
+
+    @staticmethod
+    def yieldable(job):
+        """Jobs that give the radio up to a listener, go-around, emergency, ACARS mode or AIS scan, and come back later."""
+        return bool(job) and (job.kind in ("collect", "hunt") or getattr(job, "periodic", False))
 
     @property
     def mode(self):
@@ -1268,10 +1836,10 @@ class Radio:
                     if group != job.group:
                         await job.finish("schedule")
                     continue
-                if not group or job or self.listening:
+                if not group or job or self.listening or self.radio_mode != "scanner":
                     continue
                 async with self.lock:
-                    if self.job or self.listening:
+                    if self.job or self.listening or self.radio_mode != "scanner":
                         continue
                     self.generation += 1
                     if self.capturing:
@@ -1288,9 +1856,39 @@ class Radio:
                 traceback.print_exc()
 
     async def yield_collection(self, reason):
-        """A listener, go-around or ACARS mode takes the radio from a collection; it carries on afterwards."""
-        if self.job and self.job.kind == "collect":
+        """A listener, go-around, ACARS mode or AIS scan takes the radio from a collection, a ship tracking window or
+        Signal hunt; a collection and Signal hunt carry on afterwards, and ship tracking tries again at its next turn."""
+        if self.yieldable(self.job):
             await self.job.finish(reason, resume=False)
+
+    def ais_window_s(self):
+        if self.settings.get("ais_window_s"):
+            return self.settings["ais_window_s"]
+        try:
+            return int(json.loads((AIS_DIR / "window.json").read_text())["seconds"])
+        except (OSError, ValueError, KeyError, TypeError):
+            return AIS_WINDOW_DEFAULT_S
+
+    async def ais_watch(self):
+        """Ship tracking: every ais_period_s, an AIS window while nobody is listening, nothing else has the radio and
+        no collection is short of its goal. If the radio is busy it tries again every 15 s until it gets a turn."""
+        due = 0.0
+        while True:
+            await asyncio.sleep(15)
+            if not self.settings["ais_periodic"] or not AIS_CATCHER.exists() or self.radio_mode != "scanner":
+                due = 0.0
+                continue
+            now = time.time()
+            due = min(due, now + self.settings["ais_period_s"])  # a shorter interval takes effect straight away
+            if now < due or self.job or self.listening or self.capturing or self.collecting():
+                continue
+            try:
+                result = await self.start_ais(now + self.ais_window_s(), periodic=True)
+            except Exception:
+                traceback.print_exc()
+                continue
+            if result["status"] == "started":
+                due = now + self.settings["ais_period_s"]
 
     def save_collect(self):
         tmp = COLLECT_PATH.with_suffix(".tmp")
@@ -1411,15 +2009,27 @@ class Radio:
         if not ids:
             print(time.strftime("%F %T"), "go-around ignored, no channel for", airport, callsign, flush=True)
             return {"status": "no channel"}
+        result = await self.start_airband(ids, f"Go-around: {callsign} at {AIRPORT_NAMES[airport]}", GOAROUND_WINDOW_S,
+                                          "goaround", self.settings["goaround_interrupts_acars"],
+                                          "A go-around was detected, so the radio switched to record it.")
+        if result["status"] == "busy":
+            print(time.strftime("%F %T"), "go-around not recorded, radio busy:", airport, callsign, flush=True)
+        else:
+            print(time.strftime("%F %T"), "go-around recording", airport, callsign, result["mhz"], flush=True)
+        return result
+
+    async def start_airband(self, ids, title, window, kind, interrupt_acars, why):
+        """Records the most recently heard of these channels for a while with the squelch open, then cuts the static."""
+        if self.radio_mode == "off":
+            return {"status": "busy", "recording": "the radio is switched off"}
         async with self.lock:
-            await self.yield_collection("go-around")
-            if self.job and self.job.kind == "acars" and self.settings["goaround_interrupts_acars"]:
-                # Pause ACARS mode for the go-around; after_job() picks it up again until its original end
+            await self.yield_collection(kind)
+            if self.job and self.job.kind == "acars" and interrupt_acars:
+                # Pause ACARS mode for the recording; after_job() picks it up again until its original end
                 self.resume_acars = (self.job.until, self.job.reason)
-                print(time.strftime("%F %T"), "acars mode paused for a go-around", flush=True)
-                await self.job.finish("go-around", resume=False)
+                print(time.strftime("%F %T"), "acars mode paused for", title, flush=True)
+                await self.job.finish(kind, resume=False)
             if self.job:
-                print(time.strftime("%F %T"), "go-around not recorded, radio busy:", airport, callsign, flush=True)
                 return {"status": "busy", "recording": self.job.title}
             self.generation += 1
             if self.capturing:
@@ -1427,7 +2037,7 @@ class Radio:
                 await self.capture_done.wait()
                 await asyncio.sleep(0.3)
             if self.listening:
-                await self.cancel_listener("A go-around was detected, so the radio switched to record it.")
+                await self.cancel_listener(why)
                 await asyncio.sleep(0.3)
             await self.stop_monitor()
             channel = self.pick_departure(ids)
@@ -1435,14 +2045,61 @@ class Radio:
             listener = Listener(channel, "normal", loop, queue)
             listener.squelch = GOAROUND_SQUELCH
             await loop.run_in_executor(None, listener.start)
-            title = f"Go-around: {callsign} at {AIRPORT_NAMES[airport]}"
             self.listening = channel["id"]
-            self.job = ContinuousJob(self, channel, listener, queue, None, GOAROUND_WINDOW_S, title, "goaround")
+            self.job = ContinuousJob(self, channel, listener, queue, None, window, title, kind)
             self.job.start()
-        print(time.strftime("%F %T"), "go-around recording", airport, callsign, channel["mhz"], flush=True)
         return {"status": "recording", "mhz": channel["mhz"]}
 
+    async def emergency_airport(self, emergency):
+        """CYTZ if the flight store's route has the aircraft heading for Billy Bishop, else CYYZ."""
+        query = {"callsign": emergency.get("callsign") or ""}
+        if emergency.get("position"):
+            query["lat"], query["lon"] = emergency["position"]
+        try:
+            async with ClientSession() as session:
+                async with session.get(FLIGHTS_API + "/flights/api/describe", params=query,
+                                       timeout=ClientTimeout(total=10)) as reply:
+                    route = (await reply.json(content_type=None)).get("route") or []
+        except (ClientError, asyncio.TimeoutError, ValueError, AttributeError):
+            route = []
+        return "CYTZ" if route and route[-1].get("ident") == "CYTZ" else "CYYZ"
+
+    async def emergency_steps(self, emergency, key):
+        """ACARS mode for EMERGENCY_ACARS_FIRST_S, then the approach recording. If the radio is busy (a go-around or
+        the user's own recording), it stops and the next poll starts over."""
+        name = emergency.get("callsign") or emergency.get("reg") or emergency.get("hex")
+        try:
+            if not (self.job and self.job.kind == "acars"):
+                # A minute's slack, so the recording ends it cleanly instead of racing its own end for the HackRF
+                started = await self.start_acars(time.time() + EMERGENCY_ACARS_FIRST_S + 60,
+                                                 f'Emergency squawk: {name} {emergency["squawk"]}')
+                if started["status"] != "started":
+                    return
+                print(time.strftime("%F %T"), "acars mode for a minute before recording", name, flush=True)
+            await asyncio.sleep(EMERGENCY_ACARS_FIRST_S)
+            if await self.record_emergency(emergency):
+                self.emergency_recorded.add(key)
+        except Exception:
+            traceback.print_exc()
+        finally:
+            self.emergency_sequence = None
+
+    async def record_emergency(self, emergency):
+        """Records the likely approach channel once per aircraft and emergency; False if the radio is busy."""
+        airport = await self.emergency_airport(emergency)
+        name = emergency.get("callsign") or emergency.get("reg") or emergency.get("hex")
+        title = f'Emergency {emergency["squawk"]}: {name}, {AIRPORT_NAMES[airport]} approach'
+        result = await self.start_airband(APPROACH_CHANNELS[airport], title, EMERGENCY_WINDOW_S, "emergency", True,
+                                          f'{name} is squawking {emergency["squawk"]}, so the radio switched to record '
+                                          f'{AIRPORT_NAMES[airport]} approach.')
+        if result["status"] != "recording":
+            return False
+        print(time.strftime("%F %T"), "emergency recording", name, emergency["squawk"], airport, result["mhz"], flush=True)
+        return True
+
     async def start_acars(self, until, reason=None):
+        if self.radio_mode == "off":
+            return {"status": "busy", "recording": "the radio is switched off"}
         async with self.lock:
             await self.yield_collection("ACARS mode")
             if self.job:
@@ -1463,14 +2120,120 @@ class Radio:
             self.resume_acars = None
         return {"status": "started", "until": until}
 
+    async def start_ais(self, until, started=None, periodic=False):
+        """AIS scan until a time. Like ACARS mode it pauses listening, the band monitor and auto-recording; go-arounds
+        and emergencies find the radio busy and aren't recorded while it runs. A periodic one (ship tracking) only
+        starts on an idle radio and gives way to anything else."""
+        if self.radio_mode == "off":
+            return {"status": "busy", "recording": "the radio is switched off"}
+        async with self.lock:
+            if periodic and (self.job or self.listening or self.capturing):
+                return {"status": "busy", "recording": self.job.title if self.job else "listening"}
+            await self.yield_collection("an AIS scan")
+            if self.job:
+                return {"status": "busy", "recording": self.job.title}
+            self.generation += 1
+            if self.capturing:
+                self.preempt.set()
+                await self.capture_done.wait()
+                await asyncio.sleep(0.3)
+            if self.listening:
+                await self.cancel_listener("An AIS scan started, so the radio switched over to it.")
+                await asyncio.sleep(0.3)
+            await self.stop_monitor()
+            self.listening = "ais"
+            self.job = AisJob(self, until, started, periodic)
+            self.job.start()
+        return {"status": "started", "until": until}
+
     async def after_job(self):
         """When a recording ends: resume ACARS mode that a go-around paused, if it still has time left, else the monitor."""
         resume, self.resume_acars = self.resume_acars, None
-        if resume and resume[0] > time.time() + 60:
+        if resume and resume[0] > time.time() + 60 and self.radio_mode != "off":
             print(time.strftime("%F %T"), "acars mode resumed after the go-around", flush=True)
             if (await self.start_acars(*resume))["status"] == "started":
                 return
         await self.start_monitor()
+
+    async def start_hunt(self):
+        if not (HUNT_APP.exists() and HUNT_PYTHON.exists()):
+            return {"status": "not installed"}
+        async with self.lock:
+            if self.radio_mode != "hunt" or self.job:
+                return {"status": "busy", "recording": self.job.title if self.job else RADIO_MODES[self.radio_mode]}
+            self.generation += 1
+            if self.capturing:
+                self.preempt.set()
+                await self.capture_done.wait()
+                await asyncio.sleep(0.3)
+            if self.listening:
+                await self.cancel_listener("The radio was switched to Signal hunt.")
+                await asyncio.sleep(0.3)
+            await self.stop_monitor()
+            self.listening = "hunt"  # keeps auto-recording and the band monitor off
+            self.job = HuntJob(self)
+            self.job.start()
+        return {"status": "started"}
+
+    async def set_mode(self, mode):
+        """The scanner page's mode switch: ends what the old mode had running and starts the new mode's job."""
+        old = self.radio_mode
+        self.settings["radio_mode"] = mode
+        self.save_settings()
+        print(time.strftime("%F %T"), "radio mode", old, "->", mode, flush=True)
+        job = self.job
+        if job and (mode == "off" or (job.kind == "hunt" and mode != "hunt")
+                    or (job.kind == "acars" and old == "acars" and mode != "acars")
+                    or (mode != "scanner" and (job.kind == "collect" or getattr(job, "periodic", False)))):
+            if job.kind == "acars":
+                self.resume_acars = None
+            if isinstance(job, ContinuousJob):
+                await job.finish("stopped")
+            else:
+                await job.finish("mode", resume=False)
+        if mode == "off":
+            self.resume_acars = None
+        if mode != "scanner":
+            async with self.lock:
+                if self.capturing:
+                    self.preempt.set()
+                    await self.capture_done.wait()
+                    await asyncio.sleep(0.3)
+                if self.listening and not self.job and self.cancel_listener:
+                    await self.cancel_listener(f"The radio was switched to {RADIO_MODES[mode]}.")
+                    await asyncio.sleep(0.3)
+                await self.stop_monitor()
+        self.mode_retry_at = time.time() + MODE_RETRY_S
+        if mode == "scanner":
+            await self.start_monitor()
+        elif mode == "acars" and not self.job:
+            await self.start_acars(time.time() + ACARS_MODE_S)
+        elif mode == "hunt":
+            await self.start_hunt()
+
+    async def mode_watch(self):
+        """Keeps the mode's job running: starts it again after a go-around or emergency had the radio, and keeps
+        pushing ACARS mode's end time ahead."""
+        while True:
+            await asyncio.sleep(5)
+            try:
+                mode, job, now = self.radio_mode, self.job, time.time()
+                if mode == "acars" and job and job.kind == "acars":
+                    if job.until < now + 3600:
+                        job.until = now + ACARS_MODE_S
+                    continue
+                if job or self.listening or self.capturing or now < self.mode_retry_at:
+                    continue
+                if mode == "acars":
+                    self.mode_retry_at = now + MODE_RETRY_S
+                    await self.start_acars(now + ACARS_MODE_S)
+                elif mode == "hunt":
+                    self.mode_retry_at = now + MODE_RETRY_S
+                    await self.start_hunt()
+                elif mode == "scanner":
+                    await self.start_monitor()
+            except Exception:
+                traceback.print_exc()
 
     def save_settings(self):
         tmp = SETTINGS_PATH.with_suffix(".tmp")
@@ -1478,9 +2241,12 @@ class Radio:
         tmp.replace(SETTINGS_PATH)
 
     async def emergency_watch(self):
-        """Runs ACARS mode while garage_pi reports an emergency squawk in range, unless the user turned that off."""
+        """When garage_pi reports an emergency squawk in range, records the approach channel it's likely on for
+        EMERGENCY_WINDOW_S, then runs ACARS mode while the emergency lasts. Either can be turned off."""
         while True:
             await asyncio.sleep(EMERGENCY_POLL_S)
+            if self.radio_mode == "off":
+                continue
             try:
                 async with lan_session() as session:
                     async with session.get(EMERGENCY_URL, timeout=ClientTimeout(total=15)) as reply:
@@ -1492,19 +2258,29 @@ class Radio:
             if names != sorted({f'{v.get("callsign") or v.get("reg") or v.get("hex")} {v["squawk"]}' for v in self.emergencies}):
                 print(time.strftime("%F %T"), "emergency squawks in range:", ", ".join(names) or "none", flush=True)
             self.emergencies = current
+            self.emergency_recorded &= {(v.get("hex"), v["squawk"]) for v in current}
             if not current:
                 self.emergency_declined = False
                 continue
+            if self.settings["emergency_records_approach"] and not self.emergency_sequence:
+                for emergency in current:
+                    key = (emergency.get("hex"), emergency["squawk"])
+                    busy = self.job and self.job.kind != "acars" and not self.yieldable(self.job)
+                    if key not in self.emergency_recorded and not busy:  # one at a time
+                        self.emergency_sequence = (key, asyncio.create_task(self.emergency_steps(emergency, key)))
+                        break
             if not self.settings["emergency_starts_acars"] or self.emergency_declined:
                 continue
             until, reason = time.time() + EMERGENCY_HOLD_S, "Emergency squawk: " + ", ".join(names)
             job = self.job
+            if job and job.kind == "emergency" and not self.resume_acars:
+                self.resume_acars = (until, reason)  # ACARS mode follows the recording
             if job and job.kind == "acars":
                 job.until = max(job.until, until)  # keep it going while the emergency lasts
                 job.reason = job.reason or reason
             elif self.resume_acars:
                 self.resume_acars = (max(self.resume_acars[0], until), self.resume_acars[1] or reason)
-            elif not job:  # never interrupts a go-around or the user's own recording; tries again next poll
+            elif not job or getattr(job, "periodic", False) or job.kind == "hunt":  # never interrupts a go-around or the user's own recording
                 if (await self.start_acars(until, reason))["status"] == "started":
                     print(time.strftime("%F %T"), "acars mode started for", reason, flush=True)
 
@@ -1581,7 +2357,8 @@ class Radio:
                 await self.proc.wait()
 
     async def start_monitor(self):
-        if not self.monitor_task and not self.job and not self.listening and not self.capturing:
+        if (not self.monitor_task and not self.job and not self.listening and not self.capturing
+                and self.radio_mode == "scanner"):
             self.monitor_task = asyncio.create_task(self.monitor())
 
     async def stop_monitor(self):
@@ -1719,9 +2496,51 @@ async def cars_api(request):
         return web.json_response({"error": "car store not answering"}, status=503)
 
 
+async def scale_redirect(_request):
+    raise web.HTTPFound("/scale/")
+
+
+async def scale_proxy(request):
+    """The scale's page and API both come from the scale store, which keeps them together in ../renpho_scale."""
+    try:
+        async with ClientSession() as session:
+            async with session.request(request.method, SCALE_API + request.path_qs, data=await request.read(),
+                                       headers={"Content-Type": "application/json"}, timeout=ClientTimeout(total=15)) as reply:
+                ctype = "text/html" if request.path == "/scale/" else "application/json"
+                return web.Response(status=reply.status, body=await reply.read(), content_type=ctype,
+                                    charset="utf-8" if ctype == "text/html" else None,
+                                    headers={"Cache-Control": "no-cache" if ctype == "text/html" else "no-store"})
+    except (ClientError, asyncio.TimeoutError):
+        return web.json_response({"error": "scale store not answering"}, status=503)
+
+
+async def hydro_redirect(_request):
+    raise web.HTTPFound("/hydro/")
+
+
+async def hydro_proxy(request):
+    """The hydro dashboard, its API, and Green Button uploads all come from the hydro store (../hydro)."""
+    try:
+        async with ClientSession() as session:
+            headers = {}
+            ctype_in = request.headers.get("Content-Type")
+            if ctype_in:
+                headers["Content-Type"] = ctype_in
+            if request.headers.get("X-Filename"):
+                headers["X-Filename"] = request.headers["X-Filename"]
+            async with session.request(request.method, HYDRO_API + request.path_qs, data=await request.read(),
+                                       headers=headers, timeout=ClientTimeout(total=60)) as reply:
+                ctype = "text/html" if request.path == "/hydro/" else "application/json"
+                return web.Response(status=reply.status, body=await reply.read(), content_type=ctype,
+                                    charset="utf-8" if ctype == "text/html" else None,
+                                    headers={"Cache-Control": "no-cache" if ctype == "text/html" else "no-store"})
+    except (ClientError, asyncio.TimeoutError):
+        return web.json_response({"error": "hydro store not answering"}, status=503)
+
+
 async def health(request):
     radio = request.app["radio"]
-    return web.json_response({"error": radio.error, "listening": bool(radio.listening),
+    return web.json_response({"error": radio.error, "listening": bool(radio.listening) and radio.listening not in ("ais", "hunt"),
                               "recording": radio.job.title if radio.job else None,
                               "collecting": sorted(radio.collecting())})
 
@@ -1764,6 +2583,11 @@ async def state_socket(request):
                     "clips": len(radio.clips.items),
                     "continuous": radio.job.info() if radio.job else None,
                     "notice": radio.notice,
+                    "ais_periodic": radio.settings["ais_periodic"],
+                    "ais_window": radio.ais_window_s(),
+                    "ais_period": radio.settings["ais_period_s"],
+                    "ais_installed": AIS_CATCHER.exists(),
+                    "radio_mode": radio.radio_mode,
                     "active": survey.active() if radio.mode == "monitor" else {},
                     "seconds": round(survey.sweep_seconds),
                 }
@@ -1792,11 +2616,15 @@ async def listen_socket(request):
     radio = request.app["radio"]
     ws = web.WebSocketResponse(heartbeat=30)
     await ws.prepare(request)
+    if radio.radio_mode != "scanner":
+        await ws.send_json({"error": f"The radio is set to {RADIO_MODES[radio.radio_mode]}. Switch it to Scanner to listen."})
+        await ws.close()
+        return ws
     await radio.yield_collection("someone is listening")
     if radio.job:
         job = radio.job
-        if job.kind == "acars":
-            await ws.send_json({"error": "ACARS mode is using the radio. Stop it first to listen."})
+        if job.kind in ("acars", "ais"):
+            await ws.send_json({"error": f"{job.title} is using the radio. Stop it first to listen."})
             await ws.close()
             return ws
         if job.channel["id"] != channel["id"]:
@@ -2037,6 +2865,9 @@ async def acars_start(request):
 
 async def acars_stop(request):
     radio = request.app["radio"]
+    if radio.radio_mode == "acars":  # stopping ACARS mode that the mode switch started goes back to the scanner
+        await radio.set_mode("scanner")
+        return web.json_response({"ok": True})
     job = radio.job
     if job and job.kind == "acars":
         if job.reason:
@@ -2044,6 +2875,127 @@ async def acars_stop(request):
         await job.finish("stopped")
     radio.resume_acars = None
     return web.json_response({"ok": True})
+
+
+async def ais_start(request):
+    try:
+        until = float((await request.json()).get("until"))
+    except (ValueError, TypeError, AttributeError):
+        raise web.HTTPBadRequest(text="until must be a time")
+    now = time.time()
+    if not now + 60 <= until <= now + AIS_MAX_HOURS * 3600:
+        raise web.HTTPBadRequest(text="pick an end between a minute and %d hours away" % AIS_MAX_HOURS)
+    if not AIS_CATCHER.exists():
+        raise web.HTTPServiceUnavailable(text="AIS-catcher isn't installed")
+    return web.json_response(await request.app["radio"].start_ais(until))
+
+
+async def ais_status(_request):
+    try:
+        return web.json_response(json.loads((AIS_DIR / "summary.json").read_text()))
+    except (OSError, ValueError):
+        return web.json_response({})
+
+
+# Flag from the MMSI's country code (MID); the common ones on the Great Lakes and in ocean shipping
+AIS_MIDS = {**{m: "Canada" for m in (316,)}, **{m: "United States" for m in (303, 338, 366, 367, 368, 369)},
+            **{m: "Panama" for m in (351, 352, 353, 354, 355, 356, 357, 370, 371, 372, 373, 374)},
+            **{m: "Liberia" for m in (636, 637)}, **{m: "Marshall Islands" for m in (538,)},
+            **{m: "Malta" for m in (215, 229, 248, 249, 256)}, **{m: "Antigua and Barbuda" for m in (304, 305)},
+            **{m: "Bahamas" for m in (308, 309, 311)}, **{m: "Barbados" for m in (314,)},
+            **{m: "Netherlands" for m in (244, 245, 246)}, **{m: "Norway" for m in (257, 258, 259)},
+            **{m: "Cyprus" for m in (209, 210, 212)}, **{m: "Germany" for m in (211, 218)},
+            **{m: "United Kingdom" for m in (232, 233, 234, 235)}, **{m: "Portugal" for m in (255, 263)},
+            **{m: "Hong Kong" for m in (477,)}, **{m: "Singapore" for m in (563, 564, 565, 566)},
+            **{m: "Greece" for m in (237, 239, 240, 241)}, **{m: "Denmark" for m in (219, 220)},
+            **{m: "Turkey" for m in (271,)}, **{m: "China" for m in (412, 413, 414)}}
+AIS_STATIC = (("shipname", "name"), ("callsign", "callsign"), ("imo", "imo"), ("shiptype", "shiptype"),
+              ("shiptype_text", "type"), ("destination", "destination"), ("draught", "draught"))
+AIS_TRACK_MIN_S = 20  # track points closer together than this are thinned
+
+
+def ais_kind(mmsi):
+    if mmsi < 10_000_000:
+        return "shore", mmsi // 10_000
+    if 990_000_000 <= mmsi < 1_000_000_000:
+        return "aid", mmsi // 10_000 % 1000
+    if 111_000_000 <= mmsi < 112_000_000:
+        return "sar aircraft", mmsi // 1000 % 1000
+    return "ship", mmsi // 1_000_000
+
+
+def ais_ships(since):
+    """Every MMSI heard since a time, from ais.db: what it last said about itself (names are kept from any earlier
+    message, since a ship sends its name only every 6 minutes), where it last was, and its track, thinned."""
+    if not AIS_DB.exists():
+        return []
+    db = sqlite3.connect(f"file:{AIS_DB}?mode=ro", uri=True, timeout=10)
+    db.row_factory = sqlite3.Row
+    try:
+        ships = {r["mmsi"]: {k: r[k] for k in r.keys() if r[k] is not None} | {"track": []}
+                 for r in db.execute("SELECT * FROM ships WHERE last >= ?", (since,))}
+        for mmsi, t, lat, lon, speed in db.execute(
+                "SELECT mmsi, t, lat, lon, speed FROM positions WHERE t >= ? ORDER BY mmsi, t", (since,)):
+            track = ships.get(mmsi, {}).get("track")
+            if track is None:
+                continue
+            point = [round(t), lat, lon, speed]
+            if track and t - track[-1][0] < AIS_TRACK_MIN_S:
+                track[-1] = point
+            else:
+                track.append(point)
+    finally:
+        db.close()
+    return list(ships.values())
+
+
+async def ais_data(request):
+    try:
+        hours = float(request.query.get("hours", 24))
+    except ValueError:
+        raise web.HTTPBadRequest(text="hours must be a number")
+    since = time.time() - hours * 3600 if hours > 0 else 0
+    ships = await asyncio.to_thread(ais_ships, since)
+    try:
+        home = list(json.loads(HOME_FILE.read_text())["home"])
+    except (OSError, ValueError, KeyError, TypeError):
+        home = None
+    for s in ships:
+        if home and "lat" in s:
+            s["km"] = round(distance_km(home, s["lat"], s["lon"]), 1)
+    ships.sort(key=lambda r: -r["last"])
+    job = request.app["radio"].job
+    scan = job.info() if job and job.kind == "ais" else None
+    if scan:
+        scan["started"] = job.started
+    radio = request.app["radio"]
+    return web.json_response({"now": time.time(), "home": home, "ships": ships, "scan": scan,
+                              "installed": AIS_CATCHER.exists(), "tracking": radio.settings["ais_periodic"],
+                              "window": radio.ais_window_s(), "period": radio.settings["ais_period_s"],
+                              "window_set": radio.settings["ais_window_s"]})
+
+
+async def ais_stop(request):
+    job = request.app["radio"].job
+    if job and job.kind == "ais":
+        await job.finish("stopped")
+    return web.json_response({"ok": True})
+
+
+async def ais_page(_request):
+    return web.FileResponse(HERE / "static" / "ais.html", headers={"Cache-Control": "no-cache"})
+
+
+async def ais_redirect(_request):
+    raise web.HTTPFound("/ais/")
+
+
+async def home_page(_request):
+    return web.FileResponse(HERE / "static" / "home.html", headers={"Cache-Control": "no-cache"})
+
+
+async def home_redirect(_request):
+    raise web.HTTPFound("/home/")
 
 
 async def acars_settings(request):
@@ -2055,7 +3007,7 @@ async def acars_settings(request):
             raise web.HTTPBadRequest()
         if not isinstance(body, dict):
             raise web.HTTPBadRequest()
-        radio.settings.update({k: bool(v) for k, v in body.items() if k in DEFAULT_SETTINGS})
+        settings_update(radio.settings, body)
         radio.save_settings()
     return web.json_response({**radio.settings, "emergencies": radio.emergencies, "declined": radio.emergency_declined})
 
@@ -2339,6 +3291,80 @@ async def acars_redirect(_request):
     raise web.HTTPFound("/acars/")
 
 
+async def mode_set(request):
+    try:
+        mode = (await request.json()).get("mode")
+    except (ValueError, AttributeError):
+        raise web.HTTPBadRequest()
+    if mode not in RADIO_MODES:
+        raise web.HTTPBadRequest(text="mode must be one of " + ", ".join(RADIO_MODES))
+    radio = request.app["radio"]
+    if mode == "hunt" and not (HUNT_APP.exists() and HUNT_PYTHON.exists()):
+        raise web.HTTPServiceUnavailable(text="Signal hunt isn't installed on this Pi")
+    if mode != radio.radio_mode:
+        await radio.set_mode(mode)
+    return web.json_response({"mode": radio.radio_mode})
+
+
+def hunt_report(budget):
+    """What the scanner page shows in Signal hunt mode: hunt.py's status, the month's spending, sessions and findings."""
+    out = {"installed": HUNT_APP.exists() and HUNT_PYTHON.exists(), "has_key": (HUNT_DIR / "anthropic.key").exists(),
+           "budget": budget, "month_spent": 0.0, "month_sessions": 0, "status": None, "sessions": [], "steps": [], "findings": []}
+    try:
+        out["status"] = json.loads((HUNT_DIR / "status.json").read_text())
+    except (OSError, ValueError):
+        pass
+    if not HUNT_DB.exists():
+        return out
+    today = datetime.date.today()
+    month = time.mktime(datetime.date(today.year, today.month, 1).timetuple())
+    con = sqlite3.connect(str(HUNT_DB), timeout=5)
+    con.row_factory = sqlite3.Row
+    try:
+        out["month_spent"] = con.execute("SELECT COALESCE(SUM(cost), 0) FROM calls WHERE t >= ?", (month,)).fetchone()[0]
+        out["month_sessions"] = con.execute("SELECT COUNT(*) FROM sessions WHERE started >= ?", (month,)).fetchone()[0]
+        out["sessions"] = [dict(r) for r in con.execute("SELECT * FROM sessions ORDER BY id DESC LIMIT 12")]
+        if out["sessions"]:
+            out["steps"] = [dict(r) for r in con.execute(
+                "SELECT * FROM (SELECT * FROM steps WHERE session = ? ORDER BY id DESC LIMIT 120) ORDER BY id", (out["sessions"][0]["id"],))]
+        out["findings"] = [dict(r) for r in con.execute("SELECT * FROM findings ORDER BY id DESC LIMIT 300")]
+    except sqlite3.Error:
+        traceback.print_exc()
+    finally:
+        con.close()
+    return out
+
+
+async def hunt_status(request):
+    budget = request.app["radio"].settings["hunt_budget"]
+    return web.json_response(await asyncio.get_running_loop().run_in_executor(None, hunt_report, budget),
+                             headers={"Cache-Control": "no-store"})
+
+
+async def hunt_run(request):
+    radio = request.app["radio"]
+    if radio.radio_mode != "hunt":
+        raise web.HTTPConflict(text="Switch the radio to Signal hunt first.")
+    if not (HUNT_DIR / "anthropic.key").exists():
+        raise web.HTTPConflict(text=f"There's no API key yet: put one in {HUNT_DIR}/anthropic.key on sdrpi.")
+    try:
+        state = json.loads((HUNT_DIR / "status.json").read_text()).get("state")
+    except (OSError, ValueError):
+        state = None
+    if state == "session" or (HUNT_DIR / "run-now").exists():
+        raise web.HTTPConflict(text="A session is already running or about to start.")
+    (HUNT_DIR / "run-now").touch()
+    return web.json_response({"ok": True})
+
+
+async def hunt_image(request):
+    name = request.match_info["name"]
+    path = HUNT_DIR / "img" / name
+    if not HUNT_IMAGE.match(name) or not path.is_file():
+        raise web.HTTPNotFound()
+    return web.FileResponse(path, headers={"Cache-Control": "max-age=86400"})
+
+
 async def acars_page(_request):
     return web.FileResponse(HERE / "static" / "acars.html", headers={"Cache-Control": "no-cache"})
 
@@ -2368,11 +3394,24 @@ async def saver(app):
 
 
 async def on_start(app):
-    await app["radio"].start_monitor()
+    try:
+        ais_import_jsonl()
+    except Exception:
+        traceback.print_exc()
+    pending = ais_pending()
+    if pending and pending[0] > time.time() + 60:
+        await app["radio"].start_ais(*pending)
+    else:
+        if pending:  # it ended while the scanner was off
+            job = AisJob(app["radio"], *pending)
+            await job.finish("finished", resume=False)
+        await app["radio"].start_monitor()
     app["radio"].saver = asyncio.create_task(saver(app))
     app["radio"].hunter_task = asyncio.create_task(app["radio"].hunter())
     app["radio"].emergency_task = asyncio.create_task(app["radio"].emergency_watch())
     app["radio"].collect_task = asyncio.create_task(app["radio"].collect_watch())
+    app["radio"].ais_task = asyncio.create_task(app["radio"].ais_watch())
+    app["radio"].mode_task = asyncio.create_task(app["radio"].mode_watch())
     app["power"].task = asyncio.create_task(app["power"].run())
 
 
@@ -2383,6 +3422,8 @@ async def on_stop(app):
     app["radio"].hunter_task.cancel()
     app["radio"].emergency_task.cancel()
     app["radio"].collect_task.cancel()
+    app["radio"].ais_task.cancel()
+    app["radio"].mode_task.cancel()
     app["power"].task.cancel()
     app["radio"].preempt.set()
     await app["radio"].stop_monitor()
@@ -2391,7 +3432,7 @@ async def on_stop(app):
 
 def main():
     DATA.mkdir(parents=True, exist_ok=True)
-    app = web.Application()
+    app = web.Application(client_max_size=64 * 1024 * 1024)  # Green Button uploads (hydro) can be ~10 MB; aiohttp defaults to 1 MB
     app["survey"] = Survey()
     app["radio"] = Radio(app["survey"], ClipStore())
     app["power"] = PowerMonitor()
@@ -2424,6 +3465,14 @@ def main():
             web.get("/weather/", weather_page),
             web.get(r"/weather/api/{name:[a-z]+}", cars_api),
             web.post(r"/weather/api/{name:station}", cars_api),
+            web.get("/scale", scale_redirect),
+            web.get("/scale/", scale_proxy),
+            web.get(r"/scale/api/{name:[a-z]+}", scale_proxy),
+            web.post(r"/scale/api/{name:hide|delete}", scale_proxy),
+            web.get("/hydro", hydro_redirect),
+            web.get("/hydro/", hydro_proxy),
+            web.get(r"/hydro/api/{name:[a-z]+}", hydro_proxy),
+            web.post(r"/hydro/api/{name:upload}", hydro_proxy),
             web.get("/flights", flights_redirect),
             web.get("/flights/", flights_page),
             web.get(r"/flights/api/{name:[a-z]+}", flights_api),
@@ -2442,8 +3491,20 @@ def main():
             web.post("/api/acars/start", acars_start),
             web.post("/api/acars/stop", acars_stop),
             web.get("/api/acars/messages", acars_messages),
+            web.post("/api/ais/start", ais_start),
+            web.get("/api/ais", ais_status),
+            web.get("/api/ais/data", ais_data),
+            web.post("/api/ais/stop", ais_stop),
+            web.get("/ais", ais_redirect),
+            web.get("/ais/", ais_page),
+            web.get("/home", home_redirect),
+            web.get("/home/", home_page),
             web.get("/api/acars/settings", acars_settings),
             web.post("/api/acars/settings", acars_settings),
+            web.post("/api/mode", mode_set),
+            web.get("/api/hunt", hunt_status),
+            web.post("/api/hunt/run", hunt_run),
+            web.get("/hunt/img/{name}", hunt_image),
             web.get("/acars", acars_redirect),
             web.get("/acars/", acars_page),
             web.get("/clips/{name}", clip_file),

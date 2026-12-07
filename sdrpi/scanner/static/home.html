@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link rel="icon" href="http://sdrpi.local:8080/favicon.ico?v=2"><link rel="apple-touch-icon" href="http://sdrpi.local:8080/apple-touch-icon.png">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Home</title>
+<style>
+:root {
+  --page: #f9f9f7; --surface: #fcfcfb; --ink: #0b0b0b; --ink-2: #3d3c39; --muted: #6f6d68; --axis: #c9c8c1;
+  --border: rgba(11,11,11,0.10); --series: #2a78d6; --wash: rgba(42,120,214,0.08);
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --page: #0d0d0d; --surface: #1a1a19; --ink: #f0efec; --ink-2: #c8c6c1; --muted: #989690; --axis: #45443f;
+    --border: rgba(255,255,255,0.10); --series: #3987e5; --wash: rgba(57,135,229,0.12);
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--page); color: var(--ink); font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+main { max-width: 1100px; margin: 0 auto; padding: 24px 16px 48px; display: grid; gap: 18px; }
+h1 { font-size: 22px; margin: 0; font-weight: 600; }
+h2 { font-size: 15px; margin: 0; font-weight: 600; }
+.note { color: var(--muted); font-size: 12.5px; margin: 0; }
+section { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 14px; display: grid; gap: 10px; }
+.head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
+.links { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px; }
+.links a { display: block; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; color: inherit; text-decoration: none; }
+.links a:hover, .links a:focus-visible { border-color: var(--series); background: var(--wash); }
+.links b { display: block; color: var(--series); font-weight: 600; }
+.links span { display: block; color: var(--ink-2); font-size: 13px; }
+</style>
+</head>
+<body>
+<main>
+  <div>
+    <h1>Home</h1>
+    <p class="note">Every page on the home network, by the Pi that serves it. Links to garage_pi, tvpi and Fitness only work at home.</p>
+  </div>
+
+  <section>
+    <div class="head"><h2>sdrpi</h2><span class="note">HackRF scanner and the data stores</span></div>
+    <div class="links">
+      <a href="http://sdrpi.local:8080/"><b>Scanner</b><span>Live listening, recordings, collections</span></a>
+      <a href="http://sdrpi.local:8080/acars/"><b>ACARS</b><span>Aircraft datalink messages and CPDLC</span></a>
+      <a href="http://sdrpi.local:8080/flights/"><b>Flights</b><span>Routes, go-arounds, VIPs, military</span></a>
+      <a href="http://sdrpi.local:8080/ais/"><b>Ships</b><span>AIS map and ship tracking settings</span></a>
+      <a href="http://sdrpi.local:8080/weather/"><b>Weather</b><span>Temperature and humidity from the porch</span></a>
+      <a href="http://sdrpi.local:8080/cars/"><b>Car counter</b><span>Cars passing, from tire sensors</span></a>
+      <a href="http://sdrpi.local:8080/bluetooth/"><b>Bluetooth</b><span>Bluetooth devices nearby</span></a>
+      <a href="http://sdrpi.local:8080/wifi/"><b>Wi-Fi</b><span>Wi-Fi networks and devices, from porch_pi</span></a>
+      <a href="http://sdrpi.local:8080/status/"><b>Status</b><span>Health, alerts, reboot</span></a>
+      <a href="http://sdrpi.local/fitness/"><b>Fitness</b><span>Workout history from the phone</span></a>
+      <a href="http://sdrpi.local:8080/scale/"><b>Scale</b><span>Weight from the bathroom scale</span></a>
+      <a href="http://sdrpi.local:8080/hydro/"><b>Hydro</b><span>Electricity use from Green Button data</span></a>
+    </div>
+  </section>
+
+  <section>
+    <div class="head"><h2>garage_pi</h2><span class="note">PiAware ADS-B receiver</span></div>
+    <div class="links">
+      <a href="http://piaware.local/aircraft/"><b>Aircraft log</b><span>Every aircraft heard, watch list</span></a>
+      <a href="http://piaware.local/aircraft/display/"><b>Display</b><span>Planes overhead now</span></a>
+      <a href="http://piaware.local/skyaware/"><b>SkyAware</b><span>FlightAware's live map</span></a>
+      <a href="http://piaware.local/bluetooth/"><b>Bluetooth</b><span>Bluetooth devices in the garage</span></a>
+      <a href="http://piaware.local/status/"><b>Status</b><span>Health and alerts</span></a>
+    </div>
+  </section>
+
+  <section>
+    <div class="head"><h2>tvpi</h2><span class="note">TV tuner and the car scraper</span></div>
+    <div class="links">
+      <a href="http://tvpi.local:9981/"><b>TVHeadend</b><span>TV channels and recordings</span></a>
+      <a href="http://tvpi.local:8765/"><b>Car Finder</b><span>Car listings and price drops</span></a>
+    </div>
+  </section>
+</main>
+<script src="http://sdrpi.local:8080/status/alerts.js"></script>
+</body>
+</html>

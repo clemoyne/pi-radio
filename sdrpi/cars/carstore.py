@@ -277,7 +277,8 @@ class Tracker:
         porch = body.get("porch") or {}
         self.porch = {"seen": now(), "running": bool(porch.get("running")), "band": porch.get("band"), "started": porch.get("started"),
                       "doing": porch.get("doing"), "next_weather_check": porch.get("next_weather_check"),
-                      "last_station_search": porch.get("last_station_search")}
+                      "last_station_search": porch.get("last_station_search"),
+                      "fault": porch.get("fault") if isinstance(porch.get("fault"), dict) else None}
         for m in body.get("messages") or []:
             if isinstance(m, dict) and "model" in m:
                 try:
@@ -375,7 +376,7 @@ class Tracker:
                       "freqs": list(dict.fromkeys(BANDS.get(self.porch["band"] or self.band, BANDS[self.band]))),
                       "hop_s": HOP_S.get(self.porch["band"] or self.band), "started": self.porch["started"],
                       "doing": self.porch.get("doing"), "next_weather_check": self.porch.get("next_weather_check"),
-                      "last_station_search": self.porch.get("last_station_search"),
+                      "last_station_search": self.porch.get("last_station_search"), "fault": self.porch.get("fault"),
                       "last_decode": self.last_decode, "last_tpms": self.last_tpms, "decodes_10min": len(self.decode_times),
                       "open_passes": sum(len({r["sensor"] for r in p["readings"]}) for p in self.open.values())},
             "today": {**counts(midnight), "stopped": stopped_today},

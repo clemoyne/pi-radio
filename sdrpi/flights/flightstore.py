@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Long-term flight store. Pulls finished flights from garage_pi's aircraft log, works out takeoffs, landings and how
 close each flight came to the house, keeps everything on the SSD within MAX_DB_BYTES, and answers the Flights page."""
+import bisect
 import collections
 import http.server
 import json
@@ -64,6 +65,33 @@ DIVERSION_APPROACH_FT = 8000  # ...this low, then left
 # Flight numbers that go wherever they're needed never count as diverting: air ambulances (PHX) and AirSprint's
 # fractional-ownership jets (ASP)
 DIVERSION_EXCLUDED_PREFIXES = ("PHX", "ASP")
+# Daily military report: US and Canadian military aircraft (plane-alert's "mil" group, plus the US Coast Guard), told
+# apart by ICAO address block. Each finished day is saved to MILITARY_DIR at MILITARY_SAVE_HOUR the next morning, once
+# flights still in the air at midnight have been unheard for 30 minutes and synced
+MILITARY_SQL = ("(grp = 'mil' OR operator LIKE '%Coast Guard%') AND "
+                "((hex >= 'a00000' AND hex <= 'afffff') OR (hex >= 'c00000' AND hex <= 'c3ffff'))")
+MILITARY_DIR = DATA / "military"
+MILITARY_SAVE_HOUR = 3
+# A tanker (plane-alert's Air2Air tags) and another military aircraft were probably refuelling when they were heard
+# together this long, within this much height of each other and above REFUEL_MIN_FT. When both sent positions they must
+# also have come within REFUEL_NEAR_KM at the same time (points within REFUEL_SAME_TIME_S)
+REFUEL_OVERLAP_S = 300
+REFUEL_ALT_FT = 2000
+REFUEL_MIN_FT = 10000
+REFUEL_NEAR_KM = 30
+REFUEL_SAME_TIME_S = 120
+# Service names, by ICAO designator and country; anything else falls back to types.json
+MILITARY_TYPES = {
+    ("K35R", "US"): "Boeing KC-135R Stratotanker", ("KC46", "US"): "Boeing KC-46A Pegasus", ("B762", "US"): "Boeing KC-46A Pegasus",
+    ("DC10", "US"): "McDonnell Douglas KC-10 Extender", ("B52", "US"): "Boeing B-52 Stratofortress", ("C17", "US"): "Boeing C-17 Globemaster III",
+    ("C30J", "US"): "Lockheed C-130J Super Hercules", ("C130", "US"): "Lockheed C-130 Hercules", ("C5M", "US"): "Lockheed C-5M Super Galaxy",
+    ("P8", "US"): "Boeing P-8A Poseidon", ("E3TF", "US"): "Boeing E-3 Sentry (AWACS)", ("R135", "US"): "Boeing RC-135",
+    ("AS65", "US"): "MH-65 Dolphin helicopter", ("H60", "US"): "Sikorsky H-60 Black Hawk", ("BE20", "US"): "Beechcraft C-12 Huron",
+    ("LJ35", "US"): "Learjet C-21A", ("B752", "US"): "Boeing C-32", ("B737", "US"): "Boeing C-40 Clipper", ("GLF5", "US"): "Gulfstream C-37",
+    ("C17", "Canada"): "Boeing CC-177 Globemaster III", ("C30J", "Canada"): "Lockheed CC-130J Super Hercules",
+    ("C130", "Canada"): "Lockheed CC-130 Hercules", ("A310", "Canada"): "Airbus CC-150 Polaris", ("A332", "Canada"): "Airbus CC-330 Husky",
+    ("CL60", "Canada"): "Bombardier CC-144 Challenger", ("P8", "Canada"): "Boeing P-8A Poseidon",
+}
 MAX_LIST = 200
 # What the Types pages group by: the ICAO designator, or the logged type (usually the registry model) when there isn't one
 TYPE_KEY = "COALESCE(actype, type)"
@@ -353,6 +381,78 @@ def find_go_arounds(points, airports, events):
     return found
 
 
+def closest_together_km(a, b):
+    """How close two tracks came at the same time (points within REFUEL_SAME_TIME_S), or None if they never overlap."""
+    if not a or not b:
+        return None
+    times = [p[0] for p in b]
+    best = None
+    for t, lat, lon, _alt in a:
+        i = bisect.bisect_left(times, t)
+        for j in (i - 1, i):
+            if 0 <= j < len(b) and abs(b[j][0] - t) <= REFUEL_SAME_TIME_S:
+                km = distance_km(lat, lon, b[j][1], b[j][2])
+                best = km if best is None else min(best, km)
+    return best
+
+
+def refuelling_partners(flights, tracks):
+    """{flight id: {"id": tanker flight id, "km": closest or None}} for military flights heard alongside a tanker at the
+    same time and height. With both tracks the pair must also have come within REFUEL_NEAR_KM; with one or neither, the
+    times and heights are all there is, so km is None and the page calls it inferred."""
+    tankers = [f for f in flights if f["tanker"] and f["alt_min"] is not None]
+    found = {}
+    for f in flights:
+        if f["tanker"] or f["alt_min"] is None:
+            continue
+        best = None
+        for t in tankers:
+            overlap = min(f["last_seen"], t["last_seen"]) - max(f["first_seen"], t["first_seen"])
+            if overlap < REFUEL_OVERLAP_S or min(f["alt_max"], t["alt_max"]) < REFUEL_MIN_FT:
+                continue
+            if f["alt_min"] - REFUEL_ALT_FT > t["alt_max"] or t["alt_min"] - REFUEL_ALT_FT > f["alt_max"]:
+                continue
+            km = closest_together_km(tracks.get(f["id"]), tracks.get(t["id"]))
+            if km is not None and km > REFUEL_NEAR_KM:
+                continue
+            rank = (km is not None, overlap)
+            if best is None or rank > best[0]:
+                best = (rank, {"id": t["id"], "km": None if km is None else round(km, 1)})
+        if best:
+            found[f["id"]] = best[1]
+    return found
+
+
+def day_bounds(day):
+    """Local midnight to midnight for YYYY-MM-DD; ValueError if it isn't a date."""
+    start = time.strptime(day, "%Y-%m-%d")
+    return int(time.mktime(start)), int(time.mktime((start.tm_year, start.tm_mon, start.tm_mday + 1, 0, 0, 0, 0, 0, -1)))
+
+
+def military_report(db, day, types):
+    """Every US and Canadian military flight first heard on a local day, with its track, service name, how often the
+    aircraft was seen before, and which tanker it was probably refuelling from."""
+    start, end = day_bounds(day)
+    cursor = db.execute("""SELECT id, hex, COALESCE(reg, hex) AS key, reg, callsign, type, actype, operator, registrant, tags,
+                                  first_seen, last_seen, alt_min, alt_max, closest_km, closest_alt, points FROM flights
+                           WHERE %s AND first_seen >= ? AND first_seen < ? ORDER BY first_seen""" % MILITARY_SQL, (start, end))
+    names = [d[0] for d in cursor.description]
+    flights = [dict(zip(names, row)) for row in cursor.fetchall()]
+    tracks = {}
+    for f in flights:
+        f["country"] = "US" if f["hex"] < "c" else "Canada"
+        f["tanker"] = "Air2Air" in (f["tags"] or "")
+        code = f["actype"] or (f["type"] or "").upper()
+        f["name"] = MILITARY_TYPES.get((code, f["country"])) or types.get(code) or f["type"]
+        f["seen_before"] = db.execute("SELECT COUNT(*) FROM flights WHERE hex = ? AND first_seen < ?", (f["hex"], f["first_seen"])).fetchone()[0]
+        if f["points"]:
+            tracks[f["id"]] = db.execute("SELECT t, lat, lon, alt FROM track_points WHERE flight_id = ? ORDER BY t", (f["id"],)).fetchall()
+    for flight_id, partner in refuelling_partners(flights, tracks).items():
+        next(f for f in flights if f["id"] == flight_id)["refuelled_by"] = partner
+    return {"day": day, "flights": flights, "tracks": {str(k): v for k, v in tracks.items()}, "home": HOME,
+            "aircraft": len({f["hex"] for f in flights}), "made": int(time.time())}
+
+
 def connect():
     DATA.mkdir(parents=True, exist_ok=True)
     fresh = not DB_PATH.exists()
@@ -640,6 +740,32 @@ class Store:
         with self.lock:
             self.diversions = self.find_diversions()
 
+    def save_military_reports(self):
+        """Writes the military report of every finished day not yet saved, from the first day stored, so each day can
+        be looked at later as it stood. index.json lists the days with the number of aircraft on each."""
+        MILITARY_DIR.mkdir(exist_ok=True)
+        index_path = MILITARY_DIR / "index.json"
+        index = json.loads(index_path.read_text()) if index_path.exists() else {}
+        first = self.db.execute("SELECT MIN(first_seen) FROM flights").fetchone()[0]
+        if first is None:
+            return
+        day = time.strftime("%Y-%m-%d", time.localtime(first))
+        while True:
+            _start, end = day_bounds(day)
+            if end + MILITARY_SAVE_HOUR * 3600 > time.time():
+                break
+            if day not in index:
+                with self.lock:
+                    report = military_report(self.db, day, self.types)
+                tmp = MILITARY_DIR / (day + ".json.tmp")
+                tmp.write_text(json.dumps(report))
+                tmp.replace(MILITARY_DIR / (day + ".json"))
+                index[day] = report["aircraft"]
+                index_path.with_suffix(".tmp").write_text(json.dumps(index, sort_keys=True))
+                index_path.with_suffix(".tmp").replace(index_path)
+                log("saved the military report for", day, "with", report["aircraft"], "aircraft")
+            day = time.strftime("%Y-%m-%d", time.localtime(end))
+
     def find_diversions(self):
         """Flights that went somewhere other than where they normally go, judged from what was seen here, not from the
         route list (whose listings are often out of date). Three kinds:
@@ -767,6 +893,7 @@ class Store:
                 self.assign_routes()
                 self.prune()
                 self.refresh_diversions()
+                self.save_military_reports()
             except Exception as error:  # whatever it was, the next sync tries again
                 self.status["last_error"] = str(error)[:200]
                 log("sync failed:", error)
@@ -892,6 +1019,7 @@ class Api(http.server.BaseHTTPRequestHandler):
                 "go_arounds": go_arounds, "emergencies": emergencies, "notable": notable,
                 "diversions": sum(1 for d in self.store.diversions.values() if d["t"] >= s),
                 "vip": one("SELECT COUNT(*) FROM flights WHERE vip IS NOT NULL AND first_seen >= ?", s)[0], "cargo": cargo, "types": types,
+                "military": one("SELECT COUNT(*) FROM flights WHERE %s AND first_seen >= ?" % MILITARY_SQL, s)[0],
                 "daily": sorted(days.values(), key=lambda d: d["day"]), "store": self.store.status,
                 "bytes": self.store.size(), "cap_bytes": MAX_DB_BYTES}
 
@@ -1183,6 +1311,30 @@ class Api(http.server.BaseHTTPRequestHandler):
             r["airline_name"] = self.airline_name(r["airline"]) if r["airline"] else None
         rows.sort(key=lambda r: -r["diversion"]["t"])
         return {"flights": rows[:MAX_LIST]}
+
+    def api_military(self, query):
+        """One day's military report: the saved file for a finished day, else made now (today, or a day not saved
+        yet). Without a day, the latest with any military aircraft. days lists every day with some, newest first."""
+        index_path = MILITARY_DIR / "index.json"
+        index = json.loads(index_path.read_text()) if index_path.exists() else {}
+        days = {d: n for d, n in index.items() if n}
+        saved_through = max(index) if index else ""
+        for day, count in self.db.execute("SELECT date(first_seen, 'unixepoch', 'localtime'), COUNT(DISTINCT hex) FROM flights "
+                                          "WHERE %s GROUP BY 1" % MILITARY_SQL):
+            if day > saved_through:
+                days[day] = count
+        day = query.get("day", "")
+        try:
+            day_bounds(day)
+        except ValueError:
+            day = max(days) if days else time.strftime("%Y-%m-%d")
+        path = MILITARY_DIR / (day + ".json")
+        if path.exists():
+            report = dict(json.loads(path.read_text()), saved=True)
+        else:
+            report = dict(military_report(self.db, day, self.store.types), saved=False)
+        report["days"] = [{"day": d, "aircraft": days[d]} for d in sorted(days, reverse=True)]
+        return report
 
     def api_track(self, query):
         flight_id = query.get("id", "")

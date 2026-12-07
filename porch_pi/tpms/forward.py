@@ -2,6 +2,8 @@
 """Runs rtl_433 on the porch RTL-SDR and posts every decoded message to sdrpi's car store, which keeps the data and the
 page. Messages that can't be delivered wait in SPOOL and go with the next post. Each reply names the band to listen on,
 and the frequencies of the weather stations found so far. Port 8080 redirects to the page on sdrpi."""
+import collections
+import fcntl
 import json
 import os
 import queue
@@ -37,6 +39,38 @@ POST_EVERY_S = 3
 RETRY_S = 30  # while sdrpi is unreachable
 BATCH = 2000  # messages per post when catching up from the spool
 MAX_SPOOL_BYTES = 200_000_000  # about a month of busy street; the oldest half goes beyond it
+# The stick can lock up so that rtl_433 opens it but gets no samples and exits within seconds (24 Nov 2026, on a retune
+# after a weather check; only unplugging it fixed that). A run shorter than HEALTHY_S counts as a failure; after
+# RESET_AFTER failures in a row the stick's USB port is reset (at most every RESET_EVERY_S), and the fault is reported
+# to sdrpi's page until a run lasts HEALTHY_S. A reset doesn't cut the stick's power, so it may not be enough
+SDR_IDS = {("0bda", "2838"), ("0bda", "2832")}
+HEALTHY_S = 60
+RESET_AFTER = 3
+RESET_EVERY_S = 600
+USBDEVFS_RESET = 0x5514  # _IO('U', 20)
+STDERR_HINT = re.compile(r"error|fail|not |unable|lost|timeout|timed out|no .*device|pll|usb", re.I)
+
+
+def reset_sdr():
+    """Resets the RTL-SDR's USB port (pi can write the device node through plugdev). Returns what it did."""
+    for dev in Path("/sys/bus/usb/devices").iterdir():
+        try:  # interfaces (1-1.3:1.0) and hubs without these files are skipped
+            ids = ((dev / "idVendor").read_text().strip(), (dev / "idProduct").read_text().strip())
+        except OSError:
+            continue
+        if ids not in SDR_IDS:
+            continue
+        try:
+            node = "/dev/bus/usb/%03d/%03d" % (int((dev / "busnum").read_text()), int((dev / "devnum").read_text()))
+            fd = os.open(node, os.O_WRONLY)
+            try:
+                fcntl.ioctl(fd, USBDEVFS_RESET, 0)
+            finally:
+                os.close(fd)
+            return "reset the stick's USB port (%s)" % dev.name
+        except OSError as e:
+            return "couldn't reset the stick's USB port (%s): %s" % (dev.name, e)
+    return "the stick isn't on USB"
 
 
 def log(*parts):
@@ -57,6 +91,7 @@ class Forwarder:
         self.weather_freqs = list(DEFAULT_WEATHER_FREQS)
         self.next_check, self.check_until, self.search_until = time.time() + 30, 0, 0
         self.current = None  # the plan rtl_433 is running now
+        self.failures, self.failing_since, self.last_error, self.resets, self.last_reset = 0, None, None, 0, 0
 
     def save(self):
         tmp = SETTINGS_PATH.with_suffix(".tmp")
@@ -90,6 +125,10 @@ class Forwarder:
                 elif now >= self.next_check and now >= self.search_until:
                     self.check_until = now + WEATHER_LISTEN_S * len(self.weather_freqs)
                     self.next_check = now + WEATHER_EVERY_S
+            if self.failures and self.running and now - self.started >= HEALTHY_S:
+                log("rtl_433 working again after", round((now - self.failing_since) / 60), "min,", self.failures,
+                    "failed starts and", self.resets, "USB resets")
+                self.failures, self.failing_since, self.last_error, self.resets = 0, None, None, 0
             if self.current is not None and self.plan() != self.current and self.proc:
                 self.switching = True
                 self.proc.terminate()
@@ -103,9 +142,11 @@ class Forwarder:
             for f in freqs:
                 cmd += ["-f", f]
             self.switching = False
-            proc = self.proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+            proc = self.proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+            stderr = collections.deque(maxlen=20)
+            threading.Thread(target=lambda: stderr.extend(line.strip() for line in proc.stderr), daemon=True).start()
             self.running, self.started = True, time.time()
-            if purpose != "weather check":  # the 15-minute checks would fill the journal
+            if purpose != "weather check" and self.failures < RESET_AFTER:  # the 15-minute checks would fill the journal
                 log("rtl_433 started on", " and ".join(dict.fromkeys(freqs)), "for", purpose)
             for line in proc.stdout:
                 try:
@@ -116,9 +157,25 @@ class Forwarder:
                     self.messages.put(m)
             self.running = False
             code = proc.wait()
-            if not self.switching:
-                log("rtl_433 exited", code)
-            time.sleep(1 if self.switching else 10)  # the stick needs a moment to be released
+            if self.switching:
+                time.sleep(1)  # the stick needs a moment to be released
+                continue
+            ran = time.time() - self.started
+            time.sleep(0.2)  # let the stderr reader finish
+            hints = [line for line in stderr if STDERR_HINT.search(line)] or list(stderr)[-1:]
+            if ran < HEALTHY_S:
+                self.failures += 1
+                self.failing_since = self.failing_since or self.started
+                self.last_error = "; ".join(dict.fromkeys(hints))[-300:] or "exit %d" % code
+            if self.failures <= RESET_AFTER:  # then only resets are logged, so a long fault doesn't fill the journal
+                log("rtl_433 exited", code, "after", round(ran), "s:", " | ".join(dict.fromkeys(hints)) or "(no message)")
+            if self.failures >= RESET_AFTER and time.time() - self.last_reset >= RESET_EVERY_S:
+                self.last_reset = time.time()
+                self.resets += 1
+                log(self.failures, "failed starts in a row since", time.strftime("%T", time.localtime(self.failing_since)) + ";",
+                    reset_sdr(), "| last error:", self.last_error)
+                time.sleep(3)
+            time.sleep(10 if self.failures < 2 * RESET_AFTER else 60)
 
     def set_band(self, band):
         if band not in BANDS or band == self.band:
@@ -154,7 +211,9 @@ class Forwarder:
     def post(self, messages):
         body = json.dumps({"porch": {"running": self.running, "band": self.band, "started": self.started,
                                      "doing": self.current[2] if self.current else None, "next_weather_check": self.next_check,
-                                     "last_station_search": self.last_search or None},
+                                     "last_station_search": self.last_search or None,
+                                     "fault": {"since": self.failing_since, "failed_starts": self.failures, "resets": self.resets,
+                                               "error": self.last_error} if self.failures >= RESET_AFTER else None},
                            "messages": messages}).encode()
         request = urllib.request.Request(STORE, data=body, headers={"Content-Type": "application/json"})
         with urllib.request.urlopen(request, timeout=30) as reply:

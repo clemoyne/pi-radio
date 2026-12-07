@@ -1,5 +1,5 @@
 [Unit]
-Description=Check the router answers over Wi-Fi; reconnect, reload the driver or reboot if not
+Description=Check the router answers over Wi-Fi; reload the driver or reboot if not
 
 [Service]
 Type=oneshot

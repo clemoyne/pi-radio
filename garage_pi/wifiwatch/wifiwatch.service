@@ -1,0 +1,11 @@
+[Unit]
+Description=Reconnect Wi-Fi when the router stops answering
+After=network-online.target wpa_supplicant.service dhcpcd.service
+
+[Service]
+ExecStart=/usr/local/lib/wifiwatch/wifiwatch.sh
+Restart=always
+RestartSec=30
+
+[Install]
+WantedBy=multi-user.target
