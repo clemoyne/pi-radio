@@ -23,6 +23,7 @@ import re
 import signal
 import sqlite3
 import subprocess
+import threading
 import time
 import traceback
 import wave
@@ -459,13 +460,17 @@ class Tools:
         count = (hi - lo) * 1_000_000 // bin_hz
         busy, peak, n = np.zeros(count), np.zeros(count, np.float32), 0
         reset_hackrf()  # a capture earlier in the session would leave the sweep with no data
-        proc = subprocess.Popen(["hackrf_sweep", "-f", f"{lo}:{hi}", "-w", str(bin_hz)] + GAINS["normal"][2:],
-                                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
-        end = time.time() + seconds
+        # hackrf_sweep buffers its output (the first lines reach a pipe after about 4.5 s), so stopping it on a timer
+        # loses everything. Ask for a number of sweeps instead (it tunes about 350 20 MHz steps a second, and a single
+        # step sweeps about 100 times a second) so it exits and flushes; the timer only guards against a stuck radio.
+        steps = -(-(hi - lo) // 20)
+        sweeps = max(2, int(seconds * min(100.0, 350.0 / steps)))
+        proc = subprocess.Popen(["hackrf_sweep", "-f", f"{lo}:{hi}", "-w", str(bin_hz), "-N", str(sweeps)]
+                                + GAINS["normal"][2:], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+        guard = threading.Timer(seconds * 2 + 20, proc.terminate)
+        guard.start()
         try:
             for line in proc.stdout:
-                if time.time() > end:
-                    break
                 parts = line.split(",")
                 if len(parts) < 7:
                     continue
@@ -478,6 +483,7 @@ class Tools:
                 np.maximum(peak[first:first + len(values)], above, out=peak[first:first + len(values)])
                 n += first == 0
         finally:
+            guard.cancel()
             proc.terminate()
             proc.wait()
         groups = group_peaks(peak, busy / max(n, 1), lo * 1e6, bin_hz, 10.0, 0.0)
@@ -496,6 +502,7 @@ class Tools:
         n = int(rate * seconds)
         cid = f"c{int(time.time() * 10)}"
         path = CAPTURES / f"{cid}.cs8"
+        reset_hackrf()  # one capture can leave the next with no data (session 12, 7 Dec 2026)
         r = subprocess.run(["hackrf_transfer", "-r", str(path), "-f", str(int(center * 1e6)), "-s", str(rate), "-n", str(n)]
                            + GAINS.get(gain, GAINS["normal"]), stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
                            text=True, timeout=seconds + 30)
